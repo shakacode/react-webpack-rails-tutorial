@@ -8984,10 +8984,10 @@ react-is@^18.0.0, react-is@^18.3.1:
   resolved "https://registry.npmjs.org/react-is/-/react-is-18.3.1.tgz"
   integrity sha512-/LLMVyas0ljjAtoYiPqYiL8VWXzUUdThrmU5+n20DZv+a+ClRoevUzw5JxU+Ieh5/c87ytoTBV9G1FiKfNJdmg==
 
-react-on-rails-pro-node-renderer@17.3.0-rc.0:
-  version "17.3.0-rc.0"
-  resolved "https://registry.npmjs.org/react-on-rails-pro-node-renderer/-/react-on-rails-pro-node-renderer-17.3.0-rc.0.tgz#ed722b78ac905e02c9f3c4f78c58af20482d340e"
-  integrity sha512-iLWOrf+rH89n9Pbx1wjQUFSMUHnpoyrr9hJdU3MsFY6sMfJ6oOGdYG+DaPXIVXV2yfcMekWeRSdLOgh7juvF7g==
+react-on-rails-pro-node-renderer@17.3.0:
+  version "17.3.0"
+  resolved "https://registry.npmjs.org/react-on-rails-pro-node-renderer/-/react-on-rails-pro-node-renderer-17.3.0.tgz#79fb3b8177b66a8b59a2eb3e4ad45ff70b97e5ab"
+  integrity sha512-sckf/Cyi7rhi5V7BEi1M+NZN00zoMMRKHZcrrTn4bTxHOKTUIZ3jcy+tMYlOI9SY1ubOijFBEntemRzSrGLlhg==
   dependencies:
     "@fastify/formbody" "^7.4.0 || ^8.0.2"
     "@fastify/multipart" "^8.3.1 || ^9.0.3"
@@ -8997,12 +8997,12 @@ react-on-rails-pro-node-renderer@17.3.0-rc.0:
     lockfile "^1.0.4"
     pino "^9.14.0 || ^10.1.0"
 
-react-on-rails-pro@17.3.0-rc.0:
-  version "17.3.0-rc.0"
-  resolved "https://registry.npmjs.org/react-on-rails-pro/-/react-on-rails-pro-17.3.0-rc.0.tgz#a1bd9dadc6cbc07c33132f38ac52f539b43d7f0d"
-  integrity sha512-rSa3g5hY0dcv6MmcGQBr+cIG+eArevn/zEbDuHxr1TM7lUn9+v4fw7AYTZvEO52MFn/7Ak5TKeMKoShc91fDAg==
+react-on-rails-pro@17.3.0:
+  version "17.3.0"
+  resolved "https://registry.npmjs.org/react-on-rails-pro/-/react-on-rails-pro-17.3.0.tgz#22e0adc114f67d6a868cd1a6a9717ab6249bbbc5"
+  integrity sha512-gCbuRWSLw4IV8cAXpLQ6WztoSilIlqdC9Y9d8+uHzY+tIjcm3QG4QvjEGO/+HiSDxRU+N2Dzv6u5hXYmffRvhQ==
   dependencies:
-    react-on-rails "17.3.0-rc.0"
+    react-on-rails "17.3.0"
 
 react-on-rails-rsc@19.3.2:
   version "19.3.2"
@@ -9015,10 +9015,10 @@ react-on-rails-rsc@19.3.2:
     react-server-dom-webpack "~19.3.1"
     webpack-sources "^3.2.0"
 
-react-on-rails@17.3.0-rc.0:
-  version "17.3.0-rc.0"
-  resolved "https://registry.npmjs.org/react-on-rails/-/react-on-rails-17.3.0-rc.0.tgz#ad5484867c975a4860844d96e531c23677c371dd"
-  integrity sha512-vn+bXQTECSbd1O46Lq4NCf9/ExGsabI5Rvx3ZsoF41f9KFwD5bPBXYzBqpjf+mqdXP/+C3C5JcH6Q9Az4Q4SPA==
+react-on-rails@17.3.0:
+  version "17.3.0"
+  resolved "https://registry.npmjs.org/react-on-rails/-/react-on-rails-17.3.0.tgz#a01c78a49667488e738d8d1390c990af3efec3a1"
+  integrity sha512-IaQFDuGn+9xGu8coGBV+4prD3wNZGK/16eM5jhuDwPggirCJDTC/NVbVqAThAaTrhEFKy+un2RN60pIh+lO3cg==
 
 react-proxy@^1.1.7:
   version "1.1.8"
