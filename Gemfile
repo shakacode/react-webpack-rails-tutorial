@@ -5,7 +5,7 @@ git_source(:github) { |repo| "https://github.com/#{repo}.git" }
 
 ruby "3.4.13"
 
-gem "cpflow", "6.0.1", require: false
+gem "cpflow", "6.2.0", require: false
 gem "react_on_rails_pro", "17.3.0"
 gem "shakapacker", "10.3.2"
 
