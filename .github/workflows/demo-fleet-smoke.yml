@@ -11,9 +11,9 @@ on:
 
 jobs:
   smoke:
-    uses: shakacode/react_on_rails/.github/workflows/demo-fleet-smoke.yml@613c6c2a251a782328b26d68e7f23daa9b677497 # Source snapshot 2026-07-18
+    uses: shakacode/react_on_rails/.github/workflows/demo-fleet-smoke.yml@a296e6b6abbf71a6515c5dac2573b36eb6de98c2 # Source snapshot 2026-12-07
     with:
-      ruby-version: "3.4.9"
+      ruby-version: "3.4.13"
       node-version: "22"
       install-command: >-
         bundle config set path vendor/bundle && bundle install --jobs 4 --retry 3 && yarn install --frozen-lockfile &&
