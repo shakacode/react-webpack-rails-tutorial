@@ -10,7 +10,7 @@ load File.expand_path("../bin/check-cpflow-review-app-contract", __dir__)
 
 RSpec.describe "Workflow release and security contracts" do
   let(:root) { File.expand_path("..", __dir__) }
-  let(:release_sha) { "6aa575780f2d9175755881b79cbb3253adbc9c1f" }
+  let(:release_sha) { "4c1d987d66e3f9707d7628235ffdb0dfa6a5d266" }
 
   it "moves deploy and delete together to the released source" do
     %w[deploy delete].each do |operation|
@@ -27,7 +27,7 @@ RSpec.describe "Workflow release and security contracts" do
                                      File.join(root, "bin/check-cpflow-review-app-contract"))
 
     expect(status.success?).to be(true), output
-    expect(output).to include("review-app release contract: v6.0.1")
+    expect(output).to include("review-app release contract: v6.2.0")
   end
 
   it "activates an isolated bundle when plain Ruby has no inherited bundle-exec setup" do
@@ -51,7 +51,7 @@ RSpec.describe "Workflow release and security contracts" do
                                        unsetenv_others: true)
 
       expect(status.success?).to be(true), output
-      expect(output).to include("review-app release contract: v6.0.1")
+      expect(output).to include("review-app release contract: v6.2.0")
     end
   end
 
@@ -81,9 +81,9 @@ RSpec.describe "Workflow release and security contracts" do
     end
 
     [
-      ["a moving ref", "deploy", "6aa575780f2d9175755881b79cbb3253adbc9c1f", "main", "released workflow ref"],
-      ["a mismatched pair", "delete", "6aa575780f2d9175755881b79cbb3253adbc9c1f", "a" * 40, "released workflow ref"],
-      ["a stale release comment", "delete", "# v6.0.1", "# v5.2.0", "release comment"],
+      ["a moving ref", "deploy", "4c1d987d66e3f9707d7628235ffdb0dfa6a5d266", "main", "released workflow ref"],
+      ["a mismatched pair", "delete", "4c1d987d66e3f9707d7628235ffdb0dfa6a5d266", "a" * 40, "released workflow ref"],
+      ["a stale release comment", "delete", "# v6.2.0", "# v5.2.0", "release comment"],
       ["missing dispatch permission", "deploy", "  actions: write\n", "", "permissions"],
       ["missing deletion permission", "delete", "  deployments: write\n", "", "permissions"],
       ["excessive permissions", "deploy", "  contents: read", "  contents: write", "permissions"],
@@ -106,14 +106,14 @@ RSpec.describe "Workflow release and security contracts" do
 
     it "rejects an out-of-date local CLI dependency" do
       path = File.join(fixture, "Gemfile")
-      File.write(path, File.read(path).sub('gem "cpflow", "6.0.1"', 'gem "cpflow", "5.2.0"'))
+      File.write(path, File.read(path).sub('gem "cpflow", "6.2.0"', 'gem "cpflow", "5.2.0"'))
 
       expect(CpflowReviewAppContract.check(fixture)).to include(a_string_including("Gemfile"))
     end
 
     it "rejects an out-of-date lockfile resolution" do
       path = File.join(fixture, "Gemfile.lock")
-      File.write(path, File.read(path).sub("    cpflow (6.0.1)", "    cpflow (5.2.0)"))
+      File.write(path, File.read(path).sub("    cpflow (6.2.0)", "    cpflow (5.2.0)"))
 
       expect(CpflowReviewAppContract.check(fixture)).to include(a_string_including("Gemfile.lock"))
     end
