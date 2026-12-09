@@ -8,8 +8,8 @@ require "yaml"
 # Compare their behavior with the installed release's authoritative templates.
 # This reads files only: it neither loads cpflow application code nor contacts APIs.
 module CpflowReviewAppContract
-  VERSION = "6.0.1"
-  SHA = "6aa575780f2d9175755881b79cbb3253adbc9c1f"
+  VERSION = "6.2.0"
+  SHA = "4c1d987d66e3f9707d7628235ffdb0dfa6a5d266"
   CALLERS = { "deploy" => "deploy", "delete" => "delete-review-app" }.freeze
 
   def self.check(root)

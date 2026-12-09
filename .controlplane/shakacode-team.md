@@ -142,7 +142,7 @@ filter in `.github/workflows/cpflow-deploy-staging.yml`.
 Keep upstream workflow and action references on reviewed, immutable full commit
 SHAs with readable release comments, not release tags, `main`, or feature
 branches. The review-app deploy/delete pair advances together on released
-**6.0.1**; other generated callers and promotion actions retain their reviewed
+**6.2.0**; other generated callers and promotion actions retain their reviewed
 **5.2.0** cohort until a separately scoped migration.
 
 Do not blanket-regenerate the automation or use the all-wrapper pin helper for

@@ -3,10 +3,10 @@
 source "https://rubygems.org"
 git_source(:github) { |repo| "https://github.com/#{repo}.git" }
 
-ruby "3.4.9"
+ruby "3.4.13"
 
-gem "cpflow", "6.0.1", require: false
-gem "react_on_rails_pro", "17.2.1.rc.0"
+gem "cpflow", "6.2.0", require: false
+gem "react_on_rails_pro", "17.3.0"
 gem "shakapacker", "10.3.2"
 
 # Bundle edge Rails instead: gem "rails", github: "rails/rails"
