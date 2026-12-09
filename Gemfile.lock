@@ -101,8 +101,8 @@ GEM
     bindex (0.8.1)
     binding_of_caller (1.0.1)
       debug_inspector (>= 1.2.0)
-    bootsnap (1.23.0)
-      msgpack (~> 1.2)
+    bootsnap (1.26.2)
+      msgpack (~> 1.5)
     builder (3.3.0)
     byebug (11.1.3)
     capybara (3.40.0)
@@ -139,9 +139,9 @@ GEM
       term-ansicolor (~> 1.6)
       thor (>= 0.20.3, < 2.0)
       tins (~> 1.16)
-    cpflow (6.0.1)
+    cpflow (6.2.0)
       dotenv (~> 3.1)
-      jwt (~> 3.1)
+      jwt (~> 3.2)
       psych (~> 5.2)
       thor (~> 1.3)
     crass (1.0.7)
@@ -206,9 +206,9 @@ GEM
       addressable (~> 2.8)
       childprocess (~> 5.0)
     logger (1.7.0)
-    loofah (2.25.2)
+    loofah (2.25.3)
       crass (~> 1.0.2)
-      nokogiri (>= 1.12.0)
+      nokogiri (>= 1.19.5)
     mail (2.9.1)
       logger
       mini_mime (>= 0.1.1)
@@ -235,11 +235,11 @@ GEM
     net-smtp (0.5.2)
       net-protocol
     nio4r (2.7.5)
-    nokogiri (1.19.4-aarch64-linux-gnu)
+    nokogiri (1.19.7-aarch64-linux-gnu)
       racc (~> 1.4)
-    nokogiri (1.19.4-arm64-darwin)
+    nokogiri (1.19.7-arm64-darwin)
       racc (~> 1.4)
-    nokogiri (1.19.4-x86_64-linux-gnu)
+    nokogiri (1.19.7-x86_64-linux-gnu)
       racc (~> 1.4)
     openssl (4.0.2)
     package_json (0.2.0)
@@ -314,8 +314,8 @@ GEM
       activesupport (>= 5.0.0)
       minitest
       nokogiri (>= 1.6)
-    rails-html-sanitizer (1.7.1)
-      loofah (~> 2.25, >= 2.25.2)
+    rails-html-sanitizer (1.7.2)
+      loofah (~> 2.25, >= 2.25.3)
       nokogiri (>= 1.15.7, != 1.16.7, != 1.16.6, != 1.16.5, != 1.16.4, != 1.16.3, != 1.16.2, != 1.16.1, != 1.16.0.rc1, != 1.16.0)
     rails_best_practices (1.23.2)
       activesupport
@@ -343,21 +343,21 @@ GEM
       erb
       psych (>= 4.0.0)
       tsort
-    react_on_rails (17.2.1.rc.0)
+    react_on_rails (17.3.0)
       addressable
       connection_pool
       execjs (~> 2.5)
       rails (>= 5.2)
       rainbow (~> 3.0)
       shakapacker (>= 6.0)
-    react_on_rails_pro (17.2.1.rc.0)
+    react_on_rails_pro (17.3.0)
       async (>= 2.29)
       async-http (~> 0.95)
       execjs (~> 2.9)
       io-endpoint (~> 0.17.0)
       jwt (>= 2.8, < 4)
       nokogiri (>= 1.12, < 2)
-      react_on_rails (= 17.2.1.rc.0)
+      react_on_rails (= 17.3.0)
     redcarpet (3.6.0)
     redis (5.3.0)
       redis-client (>= 0.22.0)
@@ -520,7 +520,7 @@ DEPENDENCIES
   capybara-screenshot
   coffee-rails
   coveralls_reborn (~> 0.25.0)
-  cpflow (= 6.0.1)
+  cpflow (= 6.2.0)
   database_cleaner
   debug (>= 1.0.0)
   factory_bot_rails
@@ -540,7 +540,7 @@ DEPENDENCIES
   rails-html-sanitizer
   rails_best_practices
   rainbow
-  react_on_rails_pro (= 17.2.1.rc.0)
+  react_on_rails_pro (= 17.3.0)
   redcarpet
   redis (~> 5.0)
   rspec-rails (~> 6.0.0)
@@ -562,7 +562,7 @@ DEPENDENCIES
   web-console
 
 RUBY VERSION
-   ruby 3.4.9p82
+   ruby 3.4.13p195
 
 BUNDLED WITH
    2.4.17
