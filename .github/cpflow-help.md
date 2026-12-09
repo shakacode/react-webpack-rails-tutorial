@@ -130,9 +130,9 @@ production org, using production-only secrets and values.
 
 This repo uses immutable release SHAs and deliberately separates two cohorts:
 
-- Review-app deploy/delete callers: `v6.0.1` at
-  `6aa575780f2d9175755881b79cbb3253adbc9c1f`, with the local `cpflow` gem
-  and lockfile on `6.0.1`. Upgrade the two callers together.
+- Review-app deploy/delete callers: `v6.2.0` at
+  `4c1d987d66e3f9707d7628235ffdb0dfa6a5d266`, with the local `cpflow` gem
+  and lockfile on `6.2.0`. Upgrade the two callers together.
 - Staging, cleanup, help, and promotion: `v5.2.0` at
   `1d1ec7f7af181c5c6cf07f512ce336dbdb367246`. Keep this cohort unchanged
   unless its migration is separately reviewed.

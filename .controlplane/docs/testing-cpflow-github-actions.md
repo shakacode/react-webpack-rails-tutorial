@@ -33,15 +33,15 @@ helper separately when validating workflow changes.
 
 ## Released Review-App Pair
 
-The deploy/delete callers and local CLI use cpflow **6.0.1**. Both callers pin
-`6aa575780f2d9175755881b79cbb3253adbc9c1f` with a readable `v6.0.1`
+The deploy/delete callers and local CLI use cpflow **6.2.0**. Both callers pin
+`4c1d987d66e3f9707d7628235ffdb0dfa6a5d266` with a readable `v6.2.0`
 comment. Other generated callers intentionally remain on their existing
 **5.2.0** cohort; their migration is separate scope.
 
 The pair is inseparable: both need the generated authenticated redispatch
 input, exact run/job names, and matching permissions. A pin-only upgrade or a
 single divergent canary is rejected. The offline validator reads the installed
-6.0.1 gem's caller templates as its source of truth, without loading cpflow code.
+6.2.0 gem's caller templates as its source of truth, without loading cpflow code.
 
 Both cohorts load cpflow's composite actions from their own pinned upstream
 source, so this repository checks in no `.github/actions/cpflow-*` copies.
