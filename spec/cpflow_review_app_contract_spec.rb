@@ -198,7 +198,11 @@ RSpec.describe "Workflow release and security contracts" do
     it "admits only same-repository PRs to the credentialed review job" do
       job = workflow("claude-code-review").fetch("jobs").fetch("claude-review")
 
-      expect(job.fetch("if")).to eq("github.event.pull_request.head.repo.full_name == github.repository")
+      expect(job.fetch("if")).to eq(
+        "github.event.pull_request.draft == false && " \
+        "github.event.pull_request.head.repo.full_name == github.repository && " \
+        "github.actor != 'dependabot[bot]'"
+      )
     end
   end
 end
