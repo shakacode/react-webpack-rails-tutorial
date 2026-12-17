@@ -11,7 +11,7 @@ on:
 
 jobs:
   smoke:
-    uses: shakacode/react_on_rails/.github/workflows/demo-fleet-smoke.yml@a296e6b6abbf71a6515c5dac2573b36eb6de98c2 # Source snapshot 2026-12-07
+    uses: shakacode/react_on_rails/.github/workflows/demo-fleet-smoke.yml@94f8fc29442d3f45c62f187f05fd5318f722b55b # Source snapshot 2026-12-07
     with:
       ruby-version: "3.4.13"
       node-version: "22"
