@@ -10,6 +10,14 @@ cd "$ROOT"
 echo "==> check released review-app caller contract"
 ruby bin/check-cpflow-review-app-contract
 
+# The generated checks and bin/pin-cpflow-github-ref skip the promotion workflow's remote actions.
+echo "==> check that every cpflow workflow and action uses one ref"
+cpflow_refs="$(sed -nE 's|.*uses: shakacode/control-plane-flow/[^@]+@([^ ]+).*|\1|p' .github/workflows/cpflow-*.yml | sort -u)"
+if [[ ! "$cpflow_refs" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Expected one full commit SHA for all cpflow uses, found: ${cpflow_refs:-none}" >&2
+  exit 1
+fi
+
 echo "==> check node renderer probe template"
 ruby <<'RUBY'
 require "yaml"

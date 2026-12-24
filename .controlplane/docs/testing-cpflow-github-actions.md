@@ -121,7 +121,8 @@ gh workflow run cpflow-deploy-review-app.yml --ref <branch> -f pr_number=<pr-num
 Promotion stops before changing production when the commit of the newest
 `production-*` release differs from the commit in the live image tag. Releases
 made before the 6.4.0 upgrade can differ, because their tags point at whatever
-`master` was when the release was created. Publish a release for the live commit
+`master` was when the release was created. A promotion whose release job failed
+leaves the same mismatch. Publish a release for the live commit
 as described in
 [Recover a missing or stale production release record](https://github.com/shakacode/control-plane-flow/blob/v6.4.0/docs/ci-automation.md#recover-a-missing-or-stale-production-release-record),
 then promote again.
