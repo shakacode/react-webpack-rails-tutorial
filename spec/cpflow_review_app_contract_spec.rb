@@ -10,7 +10,7 @@ load File.expand_path("../bin/check-cpflow-review-app-contract", __dir__)
 
 RSpec.describe "Workflow release and security contracts" do
   let(:root) { File.expand_path("..", __dir__) }
-  let(:release_sha) { "4c1d987d66e3f9707d7628235ffdb0dfa6a5d266" }
+  let(:release_sha) { "497a9ba73bdf627904c0ace8ccc741cc722b94b4" }
 
   it "moves deploy and delete together to the released source" do
     %w[deploy delete].each do |operation|
@@ -27,7 +27,7 @@ RSpec.describe "Workflow release and security contracts" do
                                      File.join(root, "bin/check-cpflow-review-app-contract"))
 
     expect(status.success?).to be(true), output
-    expect(output).to include("review-app release contract: v6.2.0")
+    expect(output).to include("review-app release contract: v6.4.0")
   end
 
   it "activates an isolated bundle when plain Ruby has no inherited bundle-exec setup" do
@@ -51,7 +51,7 @@ RSpec.describe "Workflow release and security contracts" do
                                        unsetenv_others: true)
 
       expect(status.success?).to be(true), output
-      expect(output).to include("review-app release contract: v6.2.0")
+      expect(output).to include("review-app release contract: v6.4.0")
     end
   end
 
@@ -81,9 +81,9 @@ RSpec.describe "Workflow release and security contracts" do
     end
 
     [
-      ["a moving ref", "deploy", "4c1d987d66e3f9707d7628235ffdb0dfa6a5d266", "main", "released workflow ref"],
-      ["a mismatched pair", "delete", "4c1d987d66e3f9707d7628235ffdb0dfa6a5d266", "a" * 40, "released workflow ref"],
-      ["a stale release comment", "delete", "# v6.2.0", "# v5.2.0", "release comment"],
+      ["a moving ref", "deploy", "497a9ba73bdf627904c0ace8ccc741cc722b94b4", "main", "released workflow ref"],
+      ["a mismatched pair", "delete", "497a9ba73bdf627904c0ace8ccc741cc722b94b4", "a" * 40, "released workflow ref"],
+      ["a stale release comment", "delete", "# v6.4.0", "# v5.2.0", "release comment"],
       ["missing dispatch permission", "deploy", "  actions: write\n", "", "permissions"],
       ["missing deletion permission", "delete", "  deployments: write\n", "", "permissions"],
       ["excessive permissions", "deploy", "  contents: read", "  contents: write", "permissions"],
@@ -106,14 +106,14 @@ RSpec.describe "Workflow release and security contracts" do
 
     it "rejects an out-of-date local CLI dependency" do
       path = File.join(fixture, "Gemfile")
-      File.write(path, File.read(path).sub('gem "cpflow", "6.2.0"', 'gem "cpflow", "5.2.0"'))
+      File.write(path, File.read(path).sub('gem "cpflow", "6.4.0"', 'gem "cpflow", "5.2.0"'))
 
       expect(CpflowReviewAppContract.check(fixture)).to include(a_string_including("Gemfile"))
     end
 
     it "rejects an out-of-date lockfile resolution" do
       path = File.join(fixture, "Gemfile.lock")
-      File.write(path, File.read(path).sub("    cpflow (6.2.0)", "    cpflow (5.2.0)"))
+      File.write(path, File.read(path).sub("    cpflow (6.4.0)", "    cpflow (5.2.0)"))
 
       expect(CpflowReviewAppContract.check(fixture)).to include(a_string_including("Gemfile.lock"))
     end
@@ -128,38 +128,39 @@ RSpec.describe "Workflow release and security contracts" do
   end
 
   context "with pinned workflow security boundaries" do
-    let(:stable_sha) { "1d1ec7f7af181c5c6cf07f512ce336dbdb367246" }
     let(:upstream) { "shakacode/control-plane-flow" }
 
     def workflow(name)
       YAML.safe_load(File.read(File.join(root, ".github/workflows/#{name}.yml")))
     end
 
-    it "keeps the older reusable workflow cohort on immutable v5.2.0" do
+    it "keeps the other reusable workflows on the same immutable release" do
       %w[cleanup-stale-review-apps deploy-staging help-command review-app-help].each do |name|
         jobs = workflow("cpflow-#{name}").fetch("jobs")
 
         expect(jobs.values.map { |job| job.fetch("uses") }).to eq(
-          ["#{upstream}/.github/workflows/cpflow-#{name}.yml@#{stable_sha}"]
+          ["#{upstream}/.github/workflows/cpflow-#{name}.yml@#{release_sha}"]
         )
       end
     end
 
     it "keeps promotion actions and their source checkout on the same immutable release" do
-      job = workflow("cpflow-promote-staging-to-production").fetch("jobs").fetch("promote-to-production")
-      steps = job.fetch("steps")
-      actions = steps.filter_map { |step| step["uses"] if step["uses"].to_s.include?("/cpflow-") }
-      names = %w[cpflow-validate-config cpflow-setup-environment cpflow-detect-release-phase cpflow-wait-for-health]
+      jobs = workflow("cpflow-promote-staging-to-production").fetch("jobs")
+      job = jobs.fetch("promote-to-production")
+      steps = jobs.values.flat_map { |entry| entry.fetch("steps", []) }
+      actions = steps.filter_map { |step| step["uses"] if step["uses"].to_s.include?("/actions/cpflow-") }
+      names = %w[cpflow-setup-environment cpflow-preview-promotion cpflow-validate-config
+                 cpflow-setup-environment cpflow-detect-release-phase cpflow-wait-for-health]
 
-      expect(job.fetch("environment")).to eq("production")
-      expect(actions).to eq(names.map { |name| "#{upstream}/.github/actions/#{name}@#{stable_sha}" })
-      checkout = steps.find { |step| step.fetch("with", {})["repository"] == upstream }
-      expect(checkout.fetch("with")).to include("ref" => stable_sha, "path" => ".cpflow")
-      setup = steps.find { |step| step["uses"].to_s.include?("/cpflow-setup-environment@") }
-      setup_ref = "#{upstream}/.github/workflows/cpflow-promote-staging-to-production.yml@#{stable_sha}"
-      expect(setup.fetch("with")).to include(
-        "working_directory" => ".cpflow",
-        "control_plane_flow_ref" => setup_ref
+      expect(job.fetch("environment")).to include("name" => "production")
+      expect(actions).to eq(names.map { |name| "#{upstream}/.github/actions/#{name}@#{release_sha}" })
+      checkouts = steps.select { |step| step.fetch("with", {})["repository"] == upstream }
+      expect(checkouts.size).to eq(2)
+      expect(checkouts.map { |step| step.fetch("with") }).to all(include("ref" => release_sha, "path" => ".cpflow"))
+      setups = steps.select { |step| step["uses"].to_s.include?("/cpflow-setup-environment@") }
+      setup_ref = "#{upstream}/.github/workflows/cpflow-promote-staging-to-production.yml@#{release_sha}"
+      expect(setups.map { |step| step.fetch("with") }).to all(
+        include("working_directory" => ".cpflow", "control_plane_flow_ref" => setup_ref)
       )
     end
 
@@ -170,19 +171,6 @@ RSpec.describe "Workflow release and security contracts" do
         expect(doc.fetch("permissions")).to eq("contents" => "read")
         expect(doc.fetch("jobs").values).to all(satisfy { |job| !job.key?("permissions") })
       end
-    end
-
-    it "scopes matching checkout metadata to the archive-packaging step only" do
-      doc = workflow("cpflow-promote-staging-to-production")
-      jobs = doc.fetch("jobs").values
-      steps = jobs.flat_map { |job| job.fetch("steps", []) }
-      setup = steps.find { |step| step["uses"].to_s.include?("/cpflow-setup-environment@") }
-
-      expect(setup.fetch("env")).to eq("GIT_DIR" => "${{ github.workspace }}/.cpflow/.git")
-      expect(doc.fetch("env", {})).not_to have_key("GIT_DIR")
-      expect(jobs).to all(satisfy { |job| !job.fetch("env", {}).key?("GIT_DIR") })
-      expect(steps.reject { |step| step.equal?(setup) })
-        .to all(satisfy { |step| !step.fetch("env", {}).key?("GIT_DIR") })
     end
 
     it "does not persist checkout credentials in no-push jobs" do

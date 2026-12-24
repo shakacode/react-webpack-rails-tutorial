@@ -46,19 +46,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  promote-to-production:
+  preview-promotion:
     if: github.event.inputs.confirm_promotion == 'promote'
     runs-on: ubuntu-latest
-    # This normal caller-repo job declares the protected production Environment
-    # directly, so GitHub exposes environment secrets in this job after the
-    # environment gate. Do not move production promotion back behind a
-    # cross-repo reusable workflow; environment secrets are not available there.
-    environment: production
-    timeout-minutes: 45
+    timeout-minutes: 10
+    # No production Environment or production token: this finishes before approval.
     outputs:
-      staging_app_name: ${{ steps.release-context.outputs.staging_app_name }}
-      production_app_name: ${{ steps.release-context.outputs.production_app_name }}
-
+      primary_workload: ${{ steps.preview.outputs.primary_workload }}
+      staging_image: ${{ steps.preview.outputs.staging_image }}
+      production_commit: ${{ steps.preview.outputs.production_commit }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,7 +65,78 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: shakacode/control-plane-flow
-          ref: 1d1ec7f7af181c5c6cf07f512ce336dbdb367246 # v5.2.0
+          ref: 497a9ba73bdf627904c0ace8ccc741cc722b94b4 # v6.4.0
+          path: .cpflow
+          persist-credentials: false
+
+      - name: Normalize staging org
+        id: staging-org
+        env:
+          STAGING_ORG: ${{ vars.CPLN_ORG_STAGING }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          org="${STAGING_ORG#"${STAGING_ORG%%[![:space:]]*}"}"
+          org="${org%"${org##*[![:space:]]}"}"
+          if ! [[ "$org" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
+            echo "::error::CPLN_ORG_STAGING must be a valid Control Plane org name."
+            exit 1
+          fi
+          echo "org=$org" >> "$GITHUB_OUTPUT"
+
+      - name: Setup staging environment
+        uses: shakacode/control-plane-flow/.github/actions/cpflow-setup-environment@497a9ba73bdf627904c0ace8ccc741cc722b94b4 # v6.4.0
+        with:
+          token: ${{ secrets.CPLN_TOKEN_STAGING }}
+          org: ${{ steps.staging-org.outputs.org }}
+          working_directory: .cpflow
+          cpln_cli_version: ${{ vars.CPLN_CLI_VERSION }}
+          cpflow_version: ${{ vars.CPFLOW_VERSION }}
+          # The setup action validates CPFLOW_VERSION against this full workflow ref.
+          control_plane_flow_ref: shakacode/control-plane-flow/.github/workflows/cpflow-promote-staging-to-production.yml@497a9ba73bdf627904c0ace8ccc741cc722b94b4 # v6.4.0
+
+      - name: Preview commits before production approval
+        id: preview
+        uses: shakacode/control-plane-flow/.github/actions/cpflow-preview-promotion@497a9ba73bdf627904c0ace8ccc741cc722b94b4 # v6.4.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CPLN_TOKEN: ${{ secrets.CPLN_TOKEN_STAGING }}
+        with:
+          staging_app_name: ${{ vars.STAGING_APP_NAME }}
+          staging_org: ${{ steps.staging-org.outputs.org }}
+          primary_workload: ${{ vars.PRIMARY_WORKLOAD }}
+
+  promote-to-production:
+    needs: preview-promotion
+    if: github.event.inputs.confirm_promotion == 'promote'
+    runs-on: ubuntu-latest
+    # This normal caller-repo job declares the protected production Environment
+    # directly, so GitHub exposes environment secrets in this job after the
+    # environment gate. Do not move production promotion back behind a
+    # cross-repo reusable workflow; environment secrets are not available there.
+    # The URL gives the deployment a "View deployment" link on GitHub.
+    environment:
+      name: production
+      url: ${{ steps.health-check.outputs.endpoint }}
+    timeout-minutes: 45
+    outputs:
+      staging_app_name: ${{ steps.release-context.outputs.staging_app_name }}
+      production_app_name: ${{ steps.release-context.outputs.production_app_name }}
+      staging_commit: ${{ steps.copy-image.outputs.staging_commit }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout control-plane-flow actions
+        id: checkout-support
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: shakacode/control-plane-flow
+          ref: 497a9ba73bdf627904c0ace8ccc741cc722b94b4 # v6.4.0
           path: .cpflow
           persist-credentials: false
 
@@ -90,7 +157,7 @@ jobs:
           fi
 
       - name: Validate required secrets and variables
-        uses: shakacode/control-plane-flow/.github/actions/cpflow-validate-config@1d1ec7f7af181c5c6cf07f512ce336dbdb367246 # v5.2.0
+        uses: shakacode/control-plane-flow/.github/actions/cpflow-validate-config@497a9ba73bdf627904c0ace8ccc741cc722b94b4 # v6.4.0
         # Pass secrets via env so the composite action checks indirect shell
         # variables instead of interpolating secret values into a run script.
         env:
@@ -171,10 +238,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Setup production environment
-        uses: shakacode/control-plane-flow/.github/actions/cpflow-setup-environment@1d1ec7f7af181c5c6cf07f512ce336dbdb367246 # v5.2.0
-        env:
-          # The v5.2 gemspec needs matching checkout metadata to package its action archive.
-          GIT_DIR: ${{ github.workspace }}/.cpflow/.git
+        uses: shakacode/control-plane-flow/.github/actions/cpflow-setup-environment@497a9ba73bdf627904c0ace8ccc741cc722b94b4 # v6.4.0
         with:
           token: ${{ secrets.CPLN_TOKEN_PRODUCTION }}
           org: ${{ steps.cpln-orgs.outputs.production }}
@@ -182,7 +246,7 @@ jobs:
           cpln_cli_version: ${{ vars.CPLN_CLI_VERSION }}
           cpflow_version: ${{ vars.CPFLOW_VERSION }}
           # The setup action validates CPFLOW_VERSION against this full workflow ref.
-          control_plane_flow_ref: shakacode/control-plane-flow/.github/workflows/cpflow-promote-staging-to-production.yml@1d1ec7f7af181c5c6cf07f512ce336dbdb367246
+          control_plane_flow_ref: shakacode/control-plane-flow/.github/workflows/cpflow-promote-staging-to-production.yml@497a9ba73bdf627904c0ace8ccc741cc722b94b4 # v6.4.0
 
       # Runs after Setup production environment so the pinned Ruby (>= 3.1) is on PATH.
       # YAML.load_file(..., aliases: true) is not supported on Ruby 3.0 (system Ruby on ubuntu-22.04).
@@ -201,7 +265,8 @@ jobs:
           app = ARGV.fetch(0)
           requested_primary = ARGV.fetch(1, "").to_s.strip
           output_path = ARGV.fetch(2)
-          data = YAML.safe_load(File.read(".controlplane/controlplane.yml"), aliases: true)
+          config = File.read(".controlplane/controlplane.yml")
+          data = YAML.safe_load(config, aliases: true)
           apps = data["apps"] || {}
           app_config = apps[app]
 
@@ -240,12 +305,13 @@ jobs:
 
       - name: Detect release phase support
         id: release-phase
-        uses: shakacode/control-plane-flow/.github/actions/cpflow-detect-release-phase@1d1ec7f7af181c5c6cf07f512ce336dbdb367246 # v5.2.0
+        uses: shakacode/control-plane-flow/.github/actions/cpflow-detect-release-phase@497a9ba73bdf627904c0ace8ccc741cc722b94b4 # v6.4.0
         with:
           app_name: ${{ vars.PRODUCTION_APP_NAME }}
 
       - name: Verify production environment variables
         env:
+          ENV_PARITY_CHECK: ${{ vars.ENV_PARITY_CHECK || 'true' }}
           CPLN_TOKEN_STAGING: ${{ secrets.CPLN_TOKEN_STAGING }}
           CPLN_TOKEN_PRODUCTION: ${{ secrets.CPLN_TOKEN_PRODUCTION }}
           STAGING_APP_NAME: ${{ vars.STAGING_APP_NAME }}
@@ -256,6 +322,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
+          case "${ENV_PARITY_CHECK:-true}" in
+            true) ;;
+            false)
+              echo "::notice::Staging/production env var parity check is off because ENV_PARITY_CHECK=false."
+              exit 0
+              ;;
+            *)
+              echo "::error::ENV_PARITY_CHECK must be true or false (lowercase)."
+              exit 1
+              ;;
+          esac
 
           list_gvc_env_names() {
             local token="$1"
@@ -443,6 +521,142 @@ jobs:
 
           echo "image=${staging_image}" >> "$GITHUB_OUTPUT"
 
+      - name: Verify approved promotion snapshot
+        id: verify-preview
+        env:
+          PREVIEW_WORKLOAD: ${{ needs.preview-promotion.outputs.primary_workload }}
+          CURRENT_PRIMARY_WORKLOAD: ${{ steps.workloads.outputs.primary }}
+          PREVIEW_IMAGE: ${{ needs.preview-promotion.outputs.staging_image }}
+          PREVIEW_PRODUCTION_COMMIT: ${{ needs.preview-promotion.outputs.production_commit }}
+          CURRENT_STAGING_IMAGE: ${{ steps.staging-image.outputs.image }}
+          CURRENT_PRODUCTION_IMAGE: ${{ steps.capture-current.outputs.current_image }}
+          PRE_DEPLOY_HOOK_PRESENT: >-
+            ${{ hashFiles('.github/cpflow-hooks/promote-pre-deploy/action.yml',
+            '.github/cpflow-hooks/promote-pre-deploy/action.yaml') != '' }}
+          POST_DEPLOY_HOOK_PRESENT: >-
+            ${{ hashFiles('.github/cpflow-hooks/promote-post-deploy/action.yml',
+            '.github/cpflow-hooks/promote-post-deploy/action.yaml') != '' }}
+          CPLN_TOKEN_STAGING: ${{ secrets.CPLN_TOKEN_STAGING }}
+          CPLN_ORG_STAGING: ${{ steps.cpln-orgs.outputs.staging }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$PREVIEW_WORKLOAD" || "$PREVIEW_WORKLOAD" != "$CURRENT_PRIMARY_WORKLOAD" ]]; then
+            echo "::error::The production primary workload differs from the preview. Set PRIMARY_WORKLOAD as a repository variable shared by both jobs and rerun."
+            exit 1
+          fi
+          if [[ -z "$PREVIEW_IMAGE" || "$CURRENT_STAGING_IMAGE" != "$PREVIEW_IMAGE" ]]; then
+            echo "::error::Staging changed since the preview. Rerun promotion and review the new comparison."
+            exit 1
+          fi
+          production_tag="${CURRENT_PRODUCTION_IMAGE%%@*}"
+          production_commit="${production_tag##*_}"
+          if [[ -n "$PREVIEW_PRODUCTION_COMMIT" && "$production_commit" != "$PREVIEW_PRODUCTION_COMMIT" ]]; then
+            echo "::error::Live production does not match its recorded release. Reconcile the production release record, then rerun promotion."
+            exit 1
+          fi
+
+          printf 'post_deploy_hook_present=%s\n' "$POST_DEPLOY_HOOK_PRESENT" >> "$GITHUB_OUTPUT"
+
+          if [[ "${PRE_DEPLOY_HOOK_PRESENT:-false}" == "true" || "$POST_DEPLOY_HOOK_PRESENT" == "true" ]]; then
+            if ! rollback_cpln="$(type -P cpln)" || [[ "$rollback_cpln" != /* || ! -x "$rollback_cpln" ]]; then
+              echo "::error::Could not resolve the installed Control Plane CLI for rollback."
+              exit 1
+            fi
+            printf 'rollback_cpln=%s\n' "$rollback_cpln" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [[ "${PRE_DEPLOY_HOOK_PRESENT:-false}" == "true" ]]; then
+            if ! promotion_cpflow="$(type -P cpflow)" || [[ "$promotion_cpflow" != /* || ! -x "$promotion_cpflow" ]]; then
+              echo "::error::Could not resolve the installed cpflow CLI."
+              exit 1
+            fi
+            printf 'promotion_cpflow=%s\n' "$promotion_cpflow" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [[ "${PRE_DEPLOY_HOOK_PRESENT:-false}" == "true" && "$CURRENT_STAGING_IMAGE" != *@* ]]; then
+            if ! staging_digest="$(CPLN_TOKEN="$CPLN_TOKEN_STAGING" cpln image get "$CURRENT_STAGING_IMAGE" --org "$CPLN_ORG_STAGING" -o json | jq -r '.digest // empty')" ||
+              ! [[ "$staging_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not pin the staging image before the pre-deploy hook."
+              exit 1
+            fi
+            printf 'pinned_staging_image=%s@%s\n' "$CURRENT_STAGING_IMAGE" "$staging_digest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run pre-deploy hook
+        id: pre-deploy-hook
+        if: >-
+          hashFiles('.github/cpflow-hooks/promote-pre-deploy/action.yml',
+          '.github/cpflow-hooks/promote-pre-deploy/action.yaml') != ''
+        uses: ./.github/cpflow-hooks/promote-pre-deploy
+        timeout-minutes: 10
+        env:
+          CPLN_TOKEN: ${{ secrets.CPLN_TOKEN_PRODUCTION }}
+          CPLN_TOKEN_STAGING: ${{ secrets.CPLN_TOKEN_STAGING }}
+          CPLN_ORG_STAGING: ${{ steps.cpln-orgs.outputs.staging }}
+          CPLN_ORG_PRODUCTION: ${{ steps.cpln-orgs.outputs.production }}
+          STAGING_APP_NAME: ${{ vars.STAGING_APP_NAME }}
+          PRODUCTION_APP_NAME: ${{ vars.PRODUCTION_APP_NAME }}
+          WORKLOAD_NAMES: ${{ steps.workloads.outputs.names }}
+          PRIMARY_WORKLOAD: ${{ steps.workloads.outputs.primary }}
+          STAGING_IMAGE: ${{ steps.verify-preview.outputs.pinned_staging_image || steps.staging-image.outputs.image }}
+          CURRENT_PRODUCTION_IMAGE: ${{ steps.capture-current.outputs.current_image }}
+
+      - name: Verify promotion inputs after pre-deploy hook
+        id: verify-production-after-hook
+        if: steps.pre-deploy-hook.outcome == 'success'
+        env:
+          CPLN_TOKEN: ${{ secrets.CPLN_TOKEN_PRODUCTION }}
+          APPROVED_CHECKOUT: ${{ github.sha }}
+          SUPPORT_CHECKOUT: ${{ steps.checkout-support.outputs.commit }}
+          PROMOTION_CPLN: ${{ steps.verify-preview.outputs.rollback_cpln }}
+          PROMOTION_CPFLOW: ${{ steps.verify-preview.outputs.promotion_cpflow }}
+          ROLLBACK_STATE: ${{ steps.capture-current.outputs.rollback_state }}
+          PRODUCTION_APP_NAME: ${{ vars.PRODUCTION_APP_NAME }}
+          CPLN_ORG_PRODUCTION: ${{ steps.cpln-orgs.outputs.production }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "$(type -P cpln)" != "$PROMOTION_CPLN" || "$(type -P cpflow)" != "$PROMOTION_CPFLOW" ]]; then
+            echo "::error::The pre-deploy hook changed the Control Plane CLI or cpflow executable."
+            exit 1
+          fi
+
+          checkout_matches() {
+            local path="$1" expected="$2" head checkout_status
+            shift 2
+            [[ -e "$path/.git" ]] || return 1
+            head="$(git -C "$path" rev-parse HEAD)" || return 1
+            checkout_status="$(git -C "$path" status --porcelain=v1 --untracked-files=normal --ignored=matching --ignore-submodules=none -- "$@")" || return 1
+            [[ "$head" == "$expected" && -z "$checkout_status" ]]
+          }
+
+          if ! checkout_matches . "$APPROVED_CHECKOUT" . ':(top,exclude).cpflow'; then
+            echo "::error::The pre-deploy hook changed the app checkout. Keep the dispatched commit clean and write temporary files to RUNNER_TEMP."
+            exit 1
+          fi
+          if ! checkout_matches .cpflow "$SUPPORT_CHECKOUT" .; then
+            echo "::error::The pre-deploy hook changed the cpflow support checkout. Leave .cpflow in place and unchanged."
+            exit 1
+          fi
+
+          if [[ -n "${CONFIG_FILE_PATH+x}" ]]; then
+            echo "::error::The pre-deploy hook set CONFIG_FILE_PATH. Leave it unset so deployment and rollback cover the same workloads."
+            exit 1
+          fi
+
+          workload_names="$(jq -er 'keys[]' <<< "$ROLLBACK_STATE")"
+          while IFS= read -r workload_name; do
+            expected_images="$(jq -cS --arg name "$workload_name" '.[$name].containers' <<< "$ROLLBACK_STATE")"
+            current_images="$(cpln workload get "$workload_name" --gvc "$PRODUCTION_APP_NAME" --org "$CPLN_ORG_PRODUCTION" -o json |
+              jq -cS '.spec.containers | map({name, image})')"
+            if [[ "$current_images" != "$expected_images" ]]; then
+              echo "::error::Production workload '$workload_name' changed during the pre-deploy hook. Rerun promotion and review the new comparison."
+              exit 1
+            fi
+          done <<< "$workload_names"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -454,7 +668,7 @@ jobs:
           PRODUCTION_APP_NAME: ${{ vars.PRODUCTION_APP_NAME }}
           CPLN_ORG_STAGING: ${{ steps.cpln-orgs.outputs.staging }}
           CPLN_ORG_PRODUCTION: ${{ steps.cpln-orgs.outputs.production }}
-          STAGING_IMAGE: ${{ steps.staging-image.outputs.image }}
+          STAGING_IMAGE: ${{ steps.verify-preview.outputs.pinned_staging_image || steps.staging-image.outputs.image }}
         shell: bash
         run: |
           set -euo pipefail
@@ -479,29 +693,35 @@ jobs:
             exit 1
           fi
 
-          if ! CPLN_TOKEN="${CPLN_TOKEN_STAGING}" cpln image get "${staging_image}" --org "${CPLN_ORG_STAGING}" -o json >/dev/null; then
+          staging_image_without_digest="${staging_image%%@*}"
+          if [[ "${staging_image}" != *@* ]] &&
+            ! CPLN_TOKEN="${CPLN_TOKEN_STAGING}" cpln image get "${staging_image_without_digest}" --org "${CPLN_ORG_STAGING}" -o json >/dev/null; then
             echo "::error::Staging image '${STAGING_IMAGE}' was not found in org '${CPLN_ORG_STAGING}'; aborting promotion."
             exit 1
           fi
 
           staging_tag=""
-          if [[ "${staging_image}" == *@* ]]; then
-            staging_tag="${staging_image##*@}"
-          elif [[ "${staging_image}" == *:* ]]; then
-            staging_tag="${staging_image##*:}"
+          if [[ "${staging_image_without_digest}" == *:* ]]; then
+            staging_tag="${staging_image_without_digest##*:}"
           fi
           staging_commit=""
           if [[ "${staging_tag}" == *_* ]]; then
             staging_commit="${staging_tag##*_}"
           else
-            echo "::warning::Staging image '${staging_image}' did not include a '_<commit>' suffix; production image tag will omit the commit suffix."
+            echo "::error::Staging image '${staging_image}' does not include the commit suffix required for a traceable production release."
+            exit 1
+          fi
+          if ! [[ "${staging_commit}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Staging image '${staging_image}' has an invalid commit suffix; expected a full lowercase Git commit SHA."
+            exit 1
           fi
 
           # The workflow-level concurrency group serializes this sequence so two
           # production promotions cannot derive and publish the same next tag.
           # See the top-level concurrency group: cpflow-promote-staging-to-production.
           latest_number="$(
-            cpln image query --org "${CPLN_ORG_PRODUCTION}" --prop "name~${PRODUCTION_APP_NAME}:" --max 0 -o json |
+            CPLN_TOKEN="${CPLN_TOKEN_PRODUCTION}" cpln image query --org "${CPLN_ORG_PRODUCTION}" \
+              --prop "name~${PRODUCTION_APP_NAME}:" --max 0 -o json |
               jq -r --arg prefix "${PRODUCTION_APP_NAME}:" \
                 '[.items[].name | select(startswith($prefix)) | (try capture("^[^:]+:(?<number>[0-9]+)") catch empty) | .number | tonumber] | max // 0'
           )"
@@ -517,7 +737,10 @@ jobs:
 
           staging_registry="${CPLN_ORG_STAGING}.registry.cpln.io"
           production_registry="${CPLN_ORG_PRODUCTION}.registry.cpln.io"
-          source_image_ref="${staging_registry}/${STAGING_IMAGE}"
+          source_image_ref="${staging_registry}/${staging_image}"
+          if [[ "${staging_image}" == *@* ]]; then
+            source_image_ref="${staging_registry}/${staging_image_without_digest%:*}@${staging_image#*@}"
+          fi
           production_image_ref="${production_registry}/${production_image}"
 
           docker_config_dir="$(mktemp -d)"
@@ -569,30 +792,49 @@ jobs:
           fi
 
           echo "image=${production_image}" >> "$GITHUB_OUTPUT"
+          echo "staging_commit=${staging_commit}" >> "$GITHUB_OUTPUT"
 
       - name: Deploy image to production
+        id: deploy-production
         env:
+          CPLN_TOKEN: ${{ secrets.CPLN_TOKEN_PRODUCTION }}
           PRODUCTION_APP_NAME: ${{ vars.PRODUCTION_APP_NAME }}
           CPLN_ORG_PRODUCTION: ${{ steps.cpln-orgs.outputs.production }}
+          PRODUCTION_IMAGE: ${{ steps.copy-image.outputs.image }}
           RELEASE_PHASE_FLAG: ${{ steps.release-phase.outputs.flag }}
+          POST_DEPLOY_HOOK_PRESENT: ${{ steps.verify-preview.outputs.post_deploy_hook_present == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
 
-          deploy_args=(-a "${PRODUCTION_APP_NAME}")
+          deployment_marker_dir="$(mktemp -d)"
+          export CPFLOW_DEPLOYMENT_STARTED_FILE="${deployment_marker_dir}/started"
+          record_deployment_state() {
+            if [[ -f "${CPFLOW_DEPLOYMENT_STARTED_FILE}" ]]; then
+              echo "deployment_started=true" >> "${GITHUB_OUTPUT}"
+            fi
+            rm -rf "${deployment_marker_dir}"
+          }
+          trap record_deployment_state EXIT
+
+          # Name the copied image so an image pushed since the copy is never deployed.
+          deploy_args=(-a "${PRODUCTION_APP_NAME}" --image "${PRODUCTION_IMAGE}")
           if [[ -n "${RELEASE_PHASE_FLAG}" ]]; then
             deploy_args+=("${RELEASE_PHASE_FLAG}")
           fi
-          # `cpflow deploy-image` deploys the latest image for the app. The
-          # workflow-level concurrency group keeps production promotion copy and
-          # deploy steps coupled across workflow runs.
           deploy_args+=(--org "${CPLN_ORG_PRODUCTION}" --verbose)
 
           cpflow deploy-image "${deploy_args[@]}"
+          if [[ "${POST_DEPLOY_HOOK_PRESENT:-false}" == "true" && ! -f "$CPFLOW_DEPLOYMENT_STARTED_FILE" ]]; then
+            echo "::error::No production workload image update started. Check the configured production workload images."
+            exit 1
+          fi
 
       - name: Wait for deployment health
         id: health-check
-        uses: shakacode/control-plane-flow/.github/actions/cpflow-wait-for-health@1d1ec7f7af181c5c6cf07f512ce336dbdb367246 # v5.2.0
+        uses: shakacode/control-plane-flow/.github/actions/cpflow-wait-for-health@497a9ba73bdf627904c0ace8ccc741cc722b94b4 # v6.4.0
+        env:
+          CPLN_TOKEN: ${{ secrets.CPLN_TOKEN_PRODUCTION }}
         with:
           workload_name: ${{ steps.workloads.outputs.primary }}
           app_name: ${{ vars.PRODUCTION_APP_NAME }}
@@ -601,9 +843,147 @@ jobs:
           interval_seconds: ${{ env.HEALTH_CHECK_INTERVAL }}
           accepted_statuses: ${{ env.HEALTH_CHECK_ACCEPTED_STATUSES }}
 
-      - name: Roll back on failure
-        if: failure() && steps.capture-current.outcome == 'success'
+      - name: Verify deployed production images
+        id: verify-deployed-images
         env:
+          CPLN_TOKEN: ${{ secrets.CPLN_TOKEN_PRODUCTION }}
+          CPLN_ORG_PRODUCTION: ${{ steps.cpln-orgs.outputs.production }}
+          PRODUCTION_APP_NAME: ${{ vars.PRODUCTION_APP_NAME }}
+          ROLLBACK_STATE: ${{ steps.capture-current.outputs.rollback_state }}
+          PRODUCTION_IMAGE: ${{ steps.copy-image.outputs.image }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # A failure here rolls production back. A wrong image must do that, but a workload that
+          # cannot be read only gets a warning: the deploy and health check have already passed.
+          read_error="$(mktemp)"
+          trap 'rm -f "${read_error}"' EXIT
+
+          # All workloads share the retries, so an outage cannot use up the job time.
+          retries_left=4
+
+          # Sets workload_json. Fails the step when the workload no longer exists.
+          read_workload() {
+            while true; do
+              if workload_json="$(timeout -k 5 20 cpln workload get "$1" --gvc "${PRODUCTION_APP_NAME}" --org "${CPLN_ORG_PRODUCTION}" -o json 2>"${read_error}")"; then
+                if jq -es 'length == 1 and (.[0].spec.containers | type == "array" and all(.[]; .image | type == "string" and . != ""))' <<< "${workload_json}" >/dev/null; then
+                  return 0
+                fi
+              elif jq -es 'length == 1 and .[0][0].status == 404' "${read_error}" >/dev/null 2>&1; then
+                echo "::error::Production workload '$1' no longer exists."
+                exit 1
+              fi
+              [[ "${retries_left}" -gt 0 ]] || return 1
+              retries_left=$((retries_left - 1))
+              sleep 5
+            done
+          }
+
+          # Like cpflow deploy-image, use the first container running an image of this app.
+          app_image() {
+            jq -r --arg prefix "/org/${CPLN_ORG_PRODUCTION}/image/" --arg app "${PRODUCTION_APP_NAME}" --arg key "$1" \
+              '.[$key] | [.containers[].image // empty | ltrimstr($prefix) |
+                select(startswith($app + ":") or startswith($app + "@"))][0] // empty'
+          }
+
+          deployed_image=""
+          unverified=""
+          workload_names="$(jq -er 'keys[]' <<< "${ROLLBACK_STATE}")"
+          for workload_name in ${workload_names}; do
+            if ! read_workload "${workload_name}"; then
+              echo "::warning::Could not read production workload '${workload_name}', so its image is not verified."
+              unverified="${unverified:+${unverified}, }${workload_name}"
+              continue
+            fi
+
+            live_image="$(app_image spec <<< "${workload_json}")"
+            if [[ -z "${live_image}" ]]; then
+              # Skip a workload that did not run an image of this app before the deploy either.
+              previous_image="$(app_image "${workload_name}" <<< "${ROLLBACK_STATE}")"
+              [[ -n "${previous_image}" ]] || continue
+            fi
+
+            if [[ "${live_image%%@*}" != "${PRODUCTION_IMAGE}" ]]; then
+              echo "::error::Production workload '${workload_name}' is set to '${live_image:-none}' instead of the promoted image '${PRODUCTION_IMAGE}'."
+              exit 1
+            fi
+            # One deploy sets the same reference everywhere, so a different digest is another image.
+            if [[ -n "${deployed_image}" && "${live_image}" != "${deployed_image}" ]]; then
+              echo "::error::Production workloads are set to different images: '${deployed_image}' and '${live_image}' on '${workload_name}'."
+              exit 1
+            fi
+            deployed_image="${live_image}"
+          done
+
+          {
+            echo "image=${deployed_image}"
+            echo "unverified=${unverified}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify promoted image on the primary workload
+        id: verify-post-deploy-image
+        if: steps.verify-preview.outputs.post_deploy_hook_present == 'true'
+        env:
+          CPLN_TOKEN: ${{ secrets.CPLN_TOKEN_PRODUCTION }}
+          CPLN_ORG_PRODUCTION: ${{ steps.cpln-orgs.outputs.production }}
+          PRODUCTION_APP_NAME: ${{ vars.PRODUCTION_APP_NAME }}
+          PRIMARY_WORKLOAD: ${{ steps.workloads.outputs.primary }}
+          PRODUCTION_IMAGE: ${{ steps.copy-image.outputs.image }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          primary_workload="$(cpln workload get "$PRIMARY_WORKLOAD" --gvc "$PRODUCTION_APP_NAME" --org "$CPLN_ORG_PRODUCTION" -o json)"
+          if ! jq -e '.status.ready == true and .status.readyLatest == true' <<< "$primary_workload" >/dev/null; then
+            echo "::error::The primary production workload '$PRIMARY_WORKLOAD' does not report its latest deployment ready."
+            exit 1
+          fi
+
+          primary_images="$(jq -r '.spec.containers[].image // empty' <<< "$primary_workload")"
+          primary_app_image=""
+          while IFS= read -r image; do
+            image="${image#"/org/${CPLN_ORG_PRODUCTION}/image/"}"
+            if [[ "$image" == "$PRODUCTION_APP_NAME:"* || "$image" == "$PRODUCTION_APP_NAME@"* ]]; then
+              primary_app_image="${image%%@*}"
+              break
+            fi
+          done <<< "$primary_images"
+
+          if [[ -z "$PRODUCTION_IMAGE" || "$primary_app_image" != "$PRODUCTION_IMAGE" ]]; then
+            echo "::error::The primary production workload '$PRIMARY_WORKLOAD' is not using the promoted image."
+            exit 1
+          fi
+
+      - name: Run post-deploy hook
+        id: post-deploy-hook
+        if: steps.verify-preview.outputs.post_deploy_hook_present == 'true'
+        uses: ./.github/cpflow-hooks/promote-post-deploy
+        timeout-minutes: 10
+        env:
+          CPLN_TOKEN: ${{ secrets.CPLN_TOKEN_PRODUCTION }}
+          CPLN_TOKEN_STAGING: ${{ secrets.CPLN_TOKEN_STAGING }}
+          CPLN_ORG_STAGING: ${{ steps.cpln-orgs.outputs.staging }}
+          CPLN_ORG_PRODUCTION: ${{ steps.cpln-orgs.outputs.production }}
+          STAGING_APP_NAME: ${{ vars.STAGING_APP_NAME }}
+          PRODUCTION_APP_NAME: ${{ vars.PRODUCTION_APP_NAME }}
+          WORKLOAD_NAMES: ${{ steps.workloads.outputs.names }}
+          PRIMARY_WORKLOAD: ${{ steps.workloads.outputs.primary }}
+          STAGING_IMAGE: ${{ steps.verify-preview.outputs.pinned_staging_image || steps.staging-image.outputs.image }}
+          CURRENT_PRODUCTION_IMAGE: ${{ steps.capture-current.outputs.current_image }}
+          PRODUCTION_IMAGE: ${{ steps.copy-image.outputs.image }}
+          STAGING_COMMIT: ${{ steps.copy-image.outputs.staging_commit }}
+          PRODUCTION_ENDPOINT: ${{ steps.health-check.outputs.endpoint }}
+
+      - name: Roll back on failure
+        if: >-
+          failure() &&
+          steps.deploy-production.outputs.deployment_started == 'true' &&
+          steps.capture-current.outputs.rollback_state != '' &&
+          steps.capture-current.outputs.rollback_state != '{}'
+        env:
+          CPLN_TOKEN: ${{ secrets.CPLN_TOKEN_PRODUCTION }}
+          ROLLBACK_CPLN: ${{ steps.verify-preview.outputs.rollback_cpln || 'cpln' }}
           ROLLBACK_STATE: ${{ steps.capture-current.outputs.rollback_state }}
           PRODUCTION_APP_NAME: ${{ vars.PRODUCTION_APP_NAME }}
           CPLN_ORG_PRODUCTION: ${{ steps.cpln-orgs.outputs.production }}
@@ -622,7 +1002,7 @@ jobs:
 
           while IFS=$'\t' read -r workload_name previous_containers; do
             rollback_args=()
-            if ! current_names="$(cpln workload get "${workload_name}" --gvc "${PRODUCTION_APP_NAME}" --org "${CPLN_ORG_PRODUCTION}" -o json | jq -c '.spec.containers | map(.name)')"; then
+            if ! current_names="$("$ROLLBACK_CPLN" workload get "${workload_name}" --gvc "${PRODUCTION_APP_NAME}" --org "${CPLN_ORG_PRODUCTION}" -o json | jq -c '.spec.containers | map(.name)')"; then
               echo "::warning::Could not retrieve current containers for workload '${workload_name}'; skipping rollback for this workload." >&2
               rollback_failures=$((rollback_failures + 1))
               continue
@@ -649,7 +1029,7 @@ jobs:
               rollback_args+=(--set "spec.containers.${container_name}.image=${image}")
             done <<< "${rollback_container_entries}"
 
-            if ! cpln workload update "${workload_name}" \
+            if ! "$ROLLBACK_CPLN" workload update "${workload_name}" \
               --gvc "${PRODUCTION_APP_NAME}" \
               --org "${CPLN_ORG_PRODUCTION}" \
               "${rollback_args[@]}"; then
@@ -664,8 +1044,14 @@ jobs:
           fi
 
       - name: Wait for rollback readiness
-        if: failure() && steps.capture-current.outcome == 'success'
+        if: >-
+          failure() &&
+          steps.deploy-production.outputs.deployment_started == 'true' &&
+          steps.capture-current.outputs.rollback_state != '' &&
+          steps.capture-current.outputs.rollback_state != '{}'
         env:
+          CPLN_TOKEN: ${{ secrets.CPLN_TOKEN_PRODUCTION }}
+          ROLLBACK_CPLN: ${{ steps.verify-preview.outputs.rollback_cpln || 'cpln' }}
           ROLLBACK_STATE: ${{ steps.capture-current.outputs.rollback_state }}
           PRODUCTION_APP_NAME: ${{ vars.PRODUCTION_APP_NAME }}
           CPLN_ORG_PRODUCTION: ${{ steps.cpln-orgs.outputs.production }}
@@ -694,7 +1080,7 @@ jobs:
               set -euo pipefail
               ready=false
               for attempt in $(seq 1 "${ROLLBACK_READINESS_RETRIES}"); do
-                workload_status="$(cpln workload get "${workload_name}" --gvc "${PRODUCTION_APP_NAME}" --org "${CPLN_ORG_PRODUCTION}" -o json)"
+                workload_status="$("$ROLLBACK_CPLN" workload get "${workload_name}" --gvc "${PRODUCTION_APP_NAME}" --org "${CPLN_ORG_PRODUCTION}" -o json)"
                 deployment_ready="$(echo "${workload_status}" | jq -r '.status.ready // false')"
                 latest_ready="$(echo "${workload_status}" | jq -r '.status.readyLatest // false')"
                 if [[ "${deployment_ready}" == "true" && "${latest_ready}" == "true" ]]; then
@@ -736,26 +1122,33 @@ jobs:
       - name: Promotion summary
         if: always()
         env:
+          JOB_STATUS: ${{ job.status }}
           HEALTHY: ${{ steps.health-check.outputs.healthy }}
           PREVIOUS_IMAGE: ${{ steps.capture-current.outputs.current_image }}
           PREVIOUS_VERSION: ${{ steps.capture-current.outputs.current_version }}
-          COPIED_IMAGE: ${{ steps.copy-image.outputs.image }}
+          DEPLOYED_IMAGE: ${{ steps.verify-deployed-images.outputs.image }}
+          UNVERIFIED_WORKLOADS: ${{ steps.verify-deployed-images.outputs.unverified }}
         shell: bash
         run: |
           {
             echo "## Promotion Summary"
             echo
-            if [[ "${HEALTHY}" == "true" ]]; then
+            if [[ "${JOB_STATUS}" == "success" && "${HEALTHY}" == "true" ]]; then
               echo "✅ Status: deployment successful"
-              deployed_image="${COPIED_IMAGE}"
+              if [[ -n "${UNVERIFIED_WORKLOADS}" ]]; then
+                echo "⚠️ Image not verified on: ${UNVERIFIED_WORKLOADS}. Control Plane could not be read, so check these workloads."
+              fi
+              if [[ -n "${DEPLOYED_IMAGE}" ]]; then
+                echo "Deployed image: \`${DEPLOYED_IMAGE}\` (${UNVERIFIED_WORKLOADS:+not }confirmed on every workload that runs an app image; health checked on the primary)"
+              elif [[ -z "${UNVERIFIED_WORKLOADS}" ]]; then
+                echo "Deployed image: none; no production workload uses an image of this app"
+              fi
             else
               echo "❌ Status: deployment failed"
-              deployed_image="${PREVIOUS_IMAGE}"
             fi
             echo
             echo "Previous image: \`${PREVIOUS_IMAGE}\`"
             echo "Previous version: ${PREVIOUS_VERSION}"
-            echo "Deployed image: \`${deployed_image}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   create-github-release:
@@ -773,6 +1166,7 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
           STAGING_APP_NAME: ${{ needs.promote-to-production.outputs.staging_app_name }}
           PRODUCTION_APP_NAME: ${{ needs.promote-to-production.outputs.production_app_name }}
+          STAGING_COMMIT: ${{ needs.promote-to-production.outputs.staging_commit }}
         shell: bash
         run: |
           set -euo pipefail
@@ -782,5 +1176,6 @@ jobs:
           release_tag="production-${release_date}-${timestamp}-${GITHUB_RUN_ID}"
 
           gh release create "${release_tag}" \
+            --target "${STAGING_COMMIT}" \
             --title "Production Release ${release_date} ${timestamp}" \
             --notes "Promoted ${STAGING_APP_NAME} to ${PRODUCTION_APP_NAME} on ${release_date} at ${timestamp}."

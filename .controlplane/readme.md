@@ -6,7 +6,7 @@ _If you need a free demo account for Control Plane (no CC required), you can con
 
 ---
 
-Check [how the `cpflow` gem is used in the generated GitHub Actions flow](https://github.com/shakacode/control-plane-flow/blob/v6.2.0/.github/actions/cpflow-build-docker-image/action.yml).
+Check [how the `cpflow` gem is used in the generated GitHub Actions flow](https://github.com/shakacode/control-plane-flow/blob/v6.4.0/.github/actions/cpflow-build-docker-image/action.yml).
 Here is a brief [video overview](https://www.youtube.com/watch?v=llaQoAV_6Iw).
 
 ---
@@ -23,7 +23,7 @@ You can see the definition of Postgres and Redis in the `.controlplane/templates
 
 This repo uses the generated `cpflow-*` GitHub Actions wrappers. Keep the
 generic behavior documented upstream in the
-[`control-plane-flow` CI automation guide](https://github.com/shakacode/control-plane-flow/blob/v5.2.0/docs/ci-automation.md);
+[`control-plane-flow` CI automation guide](https://github.com/shakacode/control-plane-flow/blob/v6.4.0/docs/ci-automation.md);
 this section only lists the values that are specific to this app.
 
 ### Review Apps and Staging
@@ -618,7 +618,7 @@ React on Rails RC when possible:
 2. Re-apply templates to staging first:
    `cpflow apply-template app postgres redis daily-task node-renderer rails -a react-webpack-rails-tutorial-staging --org shakacode-open-source-examples-staging --yes --add-app-identity`.
 3. Deploy staging with `cpflow deploy-image -a react-webpack-rails-tutorial-staging --org shakacode-open-source-examples-staging`.
-   cpflow 5.2.0 honors `deploy_order`, so `node-renderer` deploys and waits
+   cpflow honors `deploy_order`, so `node-renderer` deploys and waits
    before `rails`.
 4. After staging is healthy, re-apply the same template list to production.
 5. Promote production with the generated workflow. Production promotion also
@@ -635,43 +635,33 @@ React on Rails docs reference:
 ### Updating Generated cpflow Workflows
 
 Keep the reusable-workflow mechanics in the upstream
-[`control-plane-flow` CI automation guide](https://github.com/shakacode/control-plane-flow/blob/v5.2.0/docs/ci-automation.md).
-This repo deliberately keeps two release cohorts:
-
-- The review-app deploy/delete callers pin cpflow `v6.2.0` at
-  `4c1d987d66e3f9707d7628235ffdb0dfa6a5d266`. The bundled `cpflow` gem and
-  lockfile use `6.2.0`.
-- Staging, cleanup, help, and promotion retain `v5.2.0` at
-  `1d1ec7f7af181c5c6cf07f512ce336dbdb367246`. Their migration is separate
-  scope, not an automatic consequence of updating the local gem.
+[`control-plane-flow` CI automation guide](https://github.com/shakacode/control-plane-flow/blob/v6.4.0/docs/ci-automation.md).
+Every cpflow workflow, the promotion job's cpflow actions, and its `.cpflow`
+source checkout pin release `v6.4.0` at
+`497a9ba73bdf627904c0ace8ccc741cc722b94b4`. The bundled `cpflow` gem and lockfile use
+`6.4.0`. Move them all together.
 
 Full commit SHAs are the normal release contract, not just a testing option.
 Leave `CPFLOW_VERSION` unset: SHA-pinned workflows build the CLI from their
 pinned source, and the runtime version override requires a release-tag ref.
-Promotion must keep its action refs, `.cpflow` checkout, and setup provenance
-on the same `v5.2.0` SHA. Its setup-only `GIT_DIR` binding supplies that
-checkout's metadata when packaging the downloaded action source.
 
-Do not run blanket `cpflow update-github-actions` regeneration or
-`bin/pin-cpflow-github-ref` for this split. They can overwrite the separate
-cohorts and caller customizations. For a future review-app upgrade, update both
-callers, the local gem and lockfile, validator release constants, and fixture
-tests together in a reviewed PR. Preserve the renderer assertions and review
-changes to other cohorts separately. Keep the staging branch `master` and
-the settings in `.controlplane/controlplane.yml` intact.
+A plain `cpflow update-github-actions` keeps the existing workflow files, and
+naming them with `--workflows` overwrites this repo's customizations. Follow the
+[upgrade steps](docs/testing-cpflow-github-actions.md#upgrading-cpflow), and keep
+the staging branch `master` and the settings in
+`.controlplane/controlplane.yml` intact.
 
 After installing the pinned dependencies, run these local checks:
 
 ```bash
 bin/conductor-exec bundle check
-bin/conductor-exec ruby bin/check-cpflow-review-app-contract
 bin/conductor-exec bundle exec rspec spec/cpflow_review_app_contract_spec.rb
-bin/conductor-exec bin/test-cpflow-github-flow --offline
+bin/conductor-exec bin/test-cpflow-github-flow bundle exec cpflow
 ```
 
 These checks do not deploy or prove deployment readiness. The full helper needs
 `actionlint`; ordinary contract specs need only Ruby and the bundle. See the
-[testing checklist and split-migration exception](docs/testing-cpflow-github-actions.md#released-review-app-pair).
+[testing checklist](docs/testing-cpflow-github-actions.md).
 
 Deployment needs separate, explicit authorization. Do not treat publication or
 a green local check as permission to dispatch a workflow or retry a deployment.

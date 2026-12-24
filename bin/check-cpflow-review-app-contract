@@ -4,12 +4,11 @@
 require "bundler/setup"
 require "yaml"
 
-# These callers advance as a pair independently of the other generated workflows.
-# Compare their behavior with the installed release's authoritative templates.
+# Compare the review-app deploy and delete callers' behavior with the installed release's authoritative templates.
 # This reads files only: it neither loads cpflow application code nor contacts APIs.
 module CpflowReviewAppContract
-  VERSION = "6.2.0"
-  SHA = "4c1d987d66e3f9707d7628235ffdb0dfa6a5d266"
+  VERSION = "6.4.0"
+  SHA = "497a9ba73bdf627904c0ace8ccc741cc722b94b4"
   CALLERS = { "deploy" => "deploy", "delete" => "delete-review-app" }.freeze
 
   def self.check(root)

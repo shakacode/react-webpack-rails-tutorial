@@ -127,12 +127,7 @@ cpflow apply-template app postgres redis daily-task node-renderer rails \
 ```
 
 Advanced optional settings are documented upstream in the
-[`control-plane-flow` CI automation guide](https://github.com/shakacode/control-plane-flow/blob/v5.2.0/docs/ci-automation.md).
-
-Current workflow wrappers pin `control-plane-flow` release tag `v5.2.0`, which
-includes promotion hardening and the release-runner timeout fix. Keep release
-tags as the steady-state configuration; use a full commit SHA only for
-short-lived upstream testing and leave `CPFLOW_VERSION` unset in that case.
+[`control-plane-flow` CI automation guide](https://github.com/shakacode/control-plane-flow/blob/v6.4.0/docs/ci-automation.md).
 
 If staging moves off `master`, update both `STAGING_APP_BRANCH` and the branch
 filter in `.github/workflows/cpflow-deploy-staging.yml`.
@@ -141,16 +136,11 @@ filter in `.github/workflows/cpflow-deploy-staging.yml`.
 
 Keep upstream workflow and action references on reviewed, immutable full commit
 SHAs with readable release comments, not release tags, `main`, or feature
-branches. The review-app deploy/delete pair advances together on released
-**6.2.0**; other generated callers and promotion actions retain their reviewed
-**5.2.0** cohort until a separately scoped migration.
+branches. All of them use released **6.4.0**, as does the bundled gem. Leave
+`CPFLOW_VERSION` unset.
 
-Do not blanket-regenerate the automation or use the all-wrapper pin helper for
-this split migration. Preserve the customized validator and renderer assertions,
-review each cohort's changes separately, and validate with
-`bin/conductor-exec bin/test-cpflow-github-flow --offline` plus the normal CI
-checks. Follow the canonical [split-migration guidance](docs/testing-cpflow-github-actions.md#released-review-app-pair)
-for coordinated caller, dependency, and validator updates; see also
+To move to a newer release, follow the
+[upgrade steps](docs/testing-cpflow-github-actions.md#upgrading-cpflow); see also
 [readme.md](readme.md).
 
 ## Links

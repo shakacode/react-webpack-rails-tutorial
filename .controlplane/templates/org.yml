@@ -2,7 +2,7 @@
 # organization. This template keeps the cpflow app-secret placeholders
 # {{APP_SECRETS}} and {{APP_SECRETS_POLICY}}.
 #
-# cpflow 5.2.0 shared_secret_grants are only for a separate shared
+# cpflow shared_secret_grants are only for a separate shared
 # org-level dictionary referenced from app/workload templates with
 # {{SHARED_SECRET_<NAME>}}.
 

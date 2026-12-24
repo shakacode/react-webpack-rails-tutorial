@@ -16,9 +16,10 @@ permissions:
 
 jobs:
   deploy-staging:
-    uses: shakacode/control-plane-flow/.github/workflows/cpflow-deploy-staging.yml@1d1ec7f7af181c5c6cf07f512ce336dbdb367246 # v5.2.0
+    uses: shakacode/control-plane-flow/.github/workflows/cpflow-deploy-staging.yml@497a9ba73bdf627904c0ace8ccc741cc722b94b4 # v6.4.0
     with:
       staging_app_branch_default: "master"
     secrets:
       CPLN_TOKEN_STAGING: ${{ secrets.CPLN_TOKEN_STAGING }}
+      DOCKER_BUILD_SECRETS: ${{ secrets.DOCKER_BUILD_SECRETS }}
       DOCKER_BUILD_SSH_KEY: ${{ secrets.DOCKER_BUILD_SSH_KEY }}
