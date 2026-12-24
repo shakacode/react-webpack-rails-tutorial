@@ -43,7 +43,7 @@ checkout, and the local CLI use cpflow **6.4.0**, pinned to
 
 `bin/check-cpflow-review-app-contract` compares the review-app deploy and delete
 callers with the templates in the installed 6.4.0 gem, without loading cpflow
-code. It rejects a pin-only upgrade.
+code. It fails when a caller's triggers, permissions, guards, or secrets differ.
 
 The repository variables `REVIEW_APP_PREFIX` and `CPLN_ORG_STAGING` must stay
 set: they take precedence over the prefix and org in the pull request's
@@ -64,9 +64,9 @@ a release-tag ref and cannot be combined with a commit SHA.
 3. Regenerate by name, because a plain update keeps the old workflow files:
 
    ```sh
-   bundle exec cpflow update-github-actions --staging-branch master \
+   bin/conductor-exec bundle exec cpflow update-github-actions --staging-branch master \
      --workflows $(cd .github/workflows && ls cpflow-*.yml)
-   bin/pin-cpflow-github-ref --version vX.Y.Z <40-character-commit-sha>
+   bin/conductor-exec bin/pin-cpflow-github-ref --version vX.Y.Z <40-character-commit-sha>
    ```
 
 4. Restore this repo's changes:
@@ -115,6 +115,16 @@ gh workflow run cpflow-deploy-review-app.yml --ref <branch> -f pr_number=<pr-num
 ```
 
 ## Troubleshooting Signals
+
+### Live Production Does Not Match Its Recorded Release
+
+Promotion stops before changing production when the commit of the newest
+`production-*` release differs from the commit in the live image tag. Releases
+made before the 6.4.0 upgrade can differ, because their tags point at whatever
+`master` was when the release was created. Publish a release for the live commit
+as described in
+[Recover a missing or stale production release record](https://github.com/shakacode/control-plane-flow/blob/v6.4.0/docs/ci-automation.md#recover-a-missing-or-stale-production-release-record),
+then promote again.
 
 ### Token Format Error
 
