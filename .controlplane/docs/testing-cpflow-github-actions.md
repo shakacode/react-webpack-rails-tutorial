@@ -1,51 +1,49 @@
 # Testing cpflow GitHub Actions Changes
 
 Generic reusable-workflow behavior belongs upstream in the
-[`control-plane-flow` CI automation guide](https://github.com/shakacode/control-plane-flow/blob/v5.2.0/docs/ci-automation.md).
+[`control-plane-flow` CI automation guide](https://github.com/shakacode/control-plane-flow/blob/v6.4.0/docs/ci-automation.md).
 Use this repo note only as the canary checklist for
 `react-webpack-rails-tutorial`.
 
 ## Local Checks
 
-Install the pinned dependencies, then validate the released review-app pair and
-all existing generated-workflow checks without network access:
+Install the pinned dependencies, then validate the review-app callers and the
+generated workflows:
 
 ```sh
 bin/conductor-exec bundle check
-bin/conductor-exec ruby bin/check-cpflow-review-app-contract
 bin/conductor-exec bundle exec rspec spec/cpflow_review_app_contract_spec.rb
-bin/conductor-exec bin/test-cpflow-github-flow --offline
-```
-
-`--offline` explicitly skips public package-registry readiness checks. It still
-checks the release contract, renderer resources/probes, YAML, existing wrapper
-consistency, and actionlint. It does not contact the deployment platform, prove
-an image builds, or prove deployment readiness. For registry readiness as well:
-
-```sh
 bin/conductor-exec bin/test-cpflow-github-flow bundle exec cpflow
 ```
+
+cpflow generates `bin/test-cpflow-github-flow`; do not edit it. It ends by
+running `bin/test-cpflow-github-flow-custom`, which holds this repo's own checks:
+the review-app caller contract and the renderer resources and probes.
+
+The readiness check at the start queries public package registries. To skip it,
+pass `true` in place of the cpflow command:
+
+```sh
+bin/conductor-exec bin/test-cpflow-github-flow true
+```
+
+Neither form contacts the deployment platform, proves an image builds, or proves
+deployment readiness.
 
 The full helper requires `actionlint` on `PATH` in addition to the installed
 Ruby bundle. Ordinary RSpec contract tests need only Ruby and the bundle; they
 exercise the pure-Ruby validator, not the external lint executable. Run the full
 helper separately when validating workflow changes.
 
-## Released Review-App Pair
+## Pinned Release
 
-The deploy/delete callers and local CLI use cpflow **6.2.0**. Both callers pin
-`4c1d987d66e3f9707d7628235ffdb0dfa6a5d266` with a readable `v6.2.0`
-comment. Other generated callers intentionally remain on their existing
-**5.2.0** cohort; their migration is separate scope.
+Every cpflow workflow, the promotion job's cpflow actions, its `.cpflow` source
+checkout, and the local CLI use cpflow **6.4.0**, pinned to
+`497a9ba73bdf627904c0ace8ccc741cc722b94b4` with a readable `v6.4.0` comment.
 
-The pair is inseparable: both need the generated authenticated redispatch
-input, exact run/job names, and matching permissions. A pin-only upgrade or a
-single divergent canary is rejected. The offline validator reads the installed
-6.2.0 gem's caller templates as its source of truth, without loading cpflow code.
-
-Both cohorts load cpflow's composite actions from their own pinned upstream
-source, so this repository checks in no `.github/actions/cpflow-*` copies.
-cpflow 6.0.0 briefly required such copies; 6.0.1 removed that requirement.
+`bin/check-cpflow-review-app-contract` compares the review-app deploy and delete
+callers with the templates in the installed 6.4.0 gem, without loading cpflow
+code. It rejects a pin-only upgrade.
 
 The repository variables `REVIEW_APP_PREFIX` and `CPLN_ORG_STAGING` must stay
 set: they take precedence over the prefix and org in the pull request's
@@ -58,11 +56,28 @@ Leave `CPFLOW_VERSION` unset for these SHA-pinned callers: upstream builds the
 CLI from the same pinned source. The variable-based RubyGems override requires
 a release-tag ref and cannot be combined with a commit SHA.
 
-Do not run the all-wrapper pin helper or blindly regenerate over the customized
-validation script for this split migration. A future upgrade must update both
-callers, the local dependency/lockfile, validator release constants, and fixture
-tests together. Preserve the renderer assertions
-and separately review any changes to other caller cohorts.
+## Upgrading cpflow
+
+1. Compare each `cpflow-*.yml` workflow with the template from the current
+   release and note this repo's changes.
+2. Update the `cpflow` pin in `Gemfile` and the lockfile.
+3. Regenerate by name, because a plain update keeps the old workflow files:
+
+   ```sh
+   bundle exec cpflow update-github-actions --staging-branch master \
+     --workflows $(cd .github/workflows && ls cpflow-*.yml)
+   bin/pin-cpflow-github-ref --version vX.Y.Z <40-character-commit-sha>
+   ```
+
+4. Restore this repo's changes:
+   - `cpflow-promote-staging-to-production.yml` loads cpflow's actions as
+     `shakacode/control-plane-flow/.github/actions/NAME@SHA`, not from
+     `./.cpflow`. The pin helper does not update these refs.
+   - `.github/cpflow-help.md` describes this app's setup, and the help command
+     posts it on pull requests.
+5. Update the release constants in `bin/check-cpflow-review-app-contract` and
+   `spec/cpflow_review_app_contract_spec.rb`, and the versions in these docs.
+6. Run the local checks above.
 
 ## Review App Canary
 

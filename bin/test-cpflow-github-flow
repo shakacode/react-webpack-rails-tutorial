@@ -4,120 +4,137 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-offline=false
-if [[ "${1:-}" == "--offline" ]]; then
-  offline=true
-  shift
-fi
-
 cpflow_cmd=(cpflow)
 if [[ $# -gt 0 ]]; then
   cpflow_cmd=("$@")
 fi
 
-if [[ "$offline" == true ]]; then
-  echo "==> SKIP registry readiness (--offline)"
-else
-  echo "==> cpflow github-flow-readiness"
-  "${cpflow_cmd[@]}" github-flow-readiness
-fi
-
-echo "==> check released review-app caller contract"
-ruby bin/check-cpflow-review-app-contract
-
-echo "==> check node renderer probe template"
-ruby <<'RUBY'
-require "yaml"
-
-template = File.read(".controlplane/templates/node-renderer.yml")
-rendered = template.gsub(/\{\{[A-Z_]+\}\}/, "template-placeholder")
-workload = YAML.safe_load(rendered)
-spec = workload.fetch("spec")
-container = spec.fetch("containers").fetch(0)
-
-expected_args = [
-  "bash",
-  "-c",
-  <<~'SHELL',
-    # The rake task warns and continues on bundle fetch misses so rollout
-    # does not wedge; unexpected task failures still stop the shell.
-    set -e
-    bundle exec rake react_on_rails_pro:pre_seed_renderer_cache
-    exec node renderer/node-renderer.js
-  SHELL
-]
-expected_ports = [{ "number" => 3800, "protocol" => "http2" }]
-expected_env = [
-  { "name" => "LOG_LEVEL", "value" => "info" },
-  { "name" => "NODE_OPTIONS", "value" => "--max-old-space-size=256" },
-]
-expected_readiness_probe = {
-  "tcpSocket" => { "port" => 3800 },
-  "failureThreshold" => 3,
-  "periodSeconds" => 5,
-}
-expected_liveness_probe = {
-  "tcpSocket" => { "port" => 3800 },
-  "failureThreshold" => 3,
-  "periodSeconds" => 10,
-  "initialDelaySeconds" => 120,
-}
-expected_default_options = {
-  "autoscaling" => { "maxScale" => 1 },
-  "capacityAI" => true,
-}
-expected_firewall_config = {
-  "external" => {
-    "inboundAllowCIDR" => [],
-    "outboundAllowCIDR" => ["0.0.0.0/0"],
-  },
-  "internal" => { "inboundAllowType" => "same-gvc" },
-}
-
-failures = []
-failures << "workload keys changed" unless workload.keys.sort == %w[kind name spec]
-failures << "workload identity changed" unless workload.values_at("kind", "name") == %w[workload node-renderer]
-failures << "spec keys changed" unless spec.keys.sort == %w[containers defaultOptions firewallConfig identityLink type]
-failures << "workload type changed" unless spec.fetch("type") == "standard"
-failures << "container keys changed" unless container.keys.sort ==
-                                                 %w[args cpu env image inheritEnv livenessProbe memory name ports readinessProbe]
-failures << "unsupported startupProbe is present" if container.key?("startupProbe")
-failures << "command changed" if container.key?("command")
-failures << "renderer name changed" unless container.fetch("name") == "node-renderer"
-failures << "renderer CPU changed" unless container.fetch("cpu") == "100m"
-failures << "renderer memory changed" unless container.fetch("memory") == "512Mi"
-failures << "renderer environment changed" unless container.fetch("env") == expected_env
-failures << "environment inheritance changed" unless container.fetch("inheritEnv") == true
-failures << "args changed" unless container.fetch("args") == expected_args
-failures << "image changed" unless container.fetch("image") == "template-placeholder"
-failures << "ports changed" unless container.fetch("ports") == expected_ports
-failures << "readinessProbe changed" unless container.fetch("readinessProbe") == expected_readiness_probe
-failures << "livenessProbe grace or thresholds changed" unless container.fetch("livenessProbe") == expected_liveness_probe
-failures << "default autoscaling or capacityAI changed" unless spec.fetch("defaultOptions") == expected_default_options
-failures << "firewall configuration changed" unless spec.fetch("firewallConfig") == expected_firewall_config
-failures << "identity link changed" unless spec.fetch("identityLink") == "template-placeholder"
-
-cpu_match = /\A(?<millicores>\d+)m\z/.match(container.fetch("cpu").to_s)
-memory_match = /\A(?<mebibytes>\d+)Mi\z/.match(container.fetch("memory").to_s)
-if cpu_match && memory_match && cpu_match[:millicores].to_i.positive?
-  resource_ratio = memory_match[:mebibytes].to_f / cpu_match[:millicores].to_i
-  failures << format("provider resource ratio must be strictly below 8 (got %.2f)", resource_ratio) unless resource_ratio < 8
-else
-  failures << "renderer resources must use positive millicore CPU and MiB memory units"
-end
-
-abort failures.join("\n") unless failures.empty?
-puts "node renderer template preserves provider resource ratio, supported probe grace, and stable runtime settings"
-RUBY
+echo "==> cpflow github-flow-readiness"
+"${cpflow_cmd[@]}" github-flow-readiness
 
 echo "==> parse generated GitHub Actions YAML"
 ruby <<'RUBY'
 require "yaml"
 
-Dir[".github/actions/**/action.yml", ".github/workflows/*.yml"].sort.each do |path|
-  YAML.load_file(path, aliases: true)
+hook_root = ".github/cpflow-hooks"
+hook_manifests = []
+if File.exist?(hook_root) || File.symlink?(hook_root)
+  abort "#{hook_root} must be a directory" unless File.lstat(hook_root).directory?
+
+  Dir.children(hook_root).sort.each do |name|
+    directory = File.join(hook_root, name)
+    unless %w[promote-pre-deploy promote-post-deploy].include?(name) && File.lstat(directory).directory?
+      abort "#{directory} is not a supported promotion hook directory"
+    end
+
+    manifests = %w[action.yml action.yaml].map { |file| File.join(directory, file) }
+    manifests.select! { |path| File.exist?(path) || File.symlink?(path) }
+    unless manifests.one? && File.lstat(manifests.first).file?
+      abort "#{directory} must contain exactly one regular action.yml or action.yaml file"
+    end
+
+    path = manifests.first
+    begin
+      manifest = YAML.safe_load_file(path, aliases: true)
+    rescue Psych::Exception => e
+      abort "#{path} is not valid YAML: #{e.message}"
+    end
+    runs = manifest["runs"] if manifest.is_a?(Hash)
+    steps = runs["steps"] if runs.is_a?(Hash)
+    unless runs.is_a?(Hash) && runs["using"] == "composite" && steps.is_a?(Array) && steps.any?
+      abort "#{path} must define a composite action with at least one step"
+    end
+
+    hook_manifests << path
+  end
+end
+
+documents = Dir[
+  ".github/actions/**/action.yml",
+  ".github/actions/**/action.yaml",
+  ".github/workflows/*.yml",
+  ".github/workflows/*.yaml"
+].sort.to_h do |path|
+  [path, YAML.load_file(path, aliases: true)]
+end
+
+(documents.keys + hook_manifests).each do |path|
   puts "parsed #{path}"
 end
+
+# Current workflows load cpflow actions from the pinned `.cpflow` checkout, which exists
+# only at run time. Caller-owned `.github/actions/cpflow-*` copies are the cpflow 6.0.0
+# layout; a workflow that still references one needs that copy checked in.
+generated_local_action_pattern =
+  %r{\A\./(?<checkout>\.cpflow/)?(?<directory>\.github/actions/cpflow-[a-z0-9]+(?:-[a-z0-9]+)*)\z}
+local_action_references = []
+invalid_local_action_references = []
+visited_container_ids = {}
+walk = lambda do |node, source_path|
+  if node.is_a?(Hash) || node.is_a?(Array)
+    next if visited_container_ids.key?(node.object_id)
+
+    visited_container_ids[node.object_id] = true
+  end
+
+  case node
+  when Hash
+    uses = node["uses"]
+    if uses.is_a?(String) && uses.start_with?("./.github/actions/cpflow-", "./.cpflow/")
+      match = uses.match(generated_local_action_pattern)
+      if match
+        local_action_references << [source_path, match[:directory]] unless match[:checkout]
+      else
+        invalid_local_action_references <<
+          "#{source_path} has invalid generated local action reference #{uses}"
+      end
+    end
+    node.each_value { |value| walk.call(value, source_path) }
+  when Array
+    node.each { |value| walk.call(value, source_path) }
+  end
+end
+documents.each { |path, document| walk.call(document, path) }
+
+abort invalid_local_action_references.uniq.join("\n") unless invalid_local_action_references.empty?
+
+# `.cpflow` exists only after a job checks it out, so each job must do that before its first cpflow action.
+missing_checkouts = documents.flat_map do |path, document|
+  jobs = document.is_a?(Hash) && document["jobs"].is_a?(Hash) ? document["jobs"] : {}
+  jobs.filter_map do |job_name, job|
+    steps = job.is_a?(Hash) && job["steps"].is_a?(Array) ? job["steps"].grep(Hash) : []
+    first_action = steps.index { |step| step["uses"].to_s.start_with?("./.cpflow/") }
+    next unless first_action
+
+    checked_out = steps.take(first_action).any? do |step|
+      step["uses"].to_s.start_with?("actions/checkout@") &&
+        step["with"].is_a?(Hash) && step["with"]["path"] == ".cpflow" && !step["with"]["ref"].to_s.strip.empty?
+    end
+    "#{path}:#{job_name} must check out a pinned ref into .cpflow before its first cpflow action" unless checked_out
+  end
+end
+
+abort missing_checkouts.join("\n") unless missing_checkouts.empty?
+
+missing_actions = local_action_references.uniq.filter_map do |source_path, action_directory|
+  directory_is_local = begin
+    File.lstat(action_directory).directory?
+  rescue Errno::ENOENT
+    false
+  end
+  descriptor_is_local = %w[action.yml action.yaml].any? do |filename|
+    begin
+      File.lstat(File.join(action_directory, filename)).file?
+    rescue Errno::ENOENT
+      false
+    end
+  end
+
+  "#{source_path} references missing local action #{action_directory}" unless directory_is_local && descriptor_is_local
+end
+
+abort missing_actions.join("\n") unless missing_actions.empty?
+puts "all cpflow action references use the pinned checkout or a checked-in descriptor"
 RUBY
 
 echo "==> check composite action input descriptions"
@@ -142,22 +159,11 @@ require "yaml"
 
 CONTROL_PLANE_FLOW_WORKFLOW = %r{\Ashakacode/control-plane-flow/\.github/workflows/[^@\s]+@([^\s]+)\z}
 PROMOTE_WORKFLOW = %r{\Ashakacode/control-plane-flow/\.github/workflows/cpflow-promote-staging-to-production\.yml@([^\s]+)\z}
-EXPECTED_STABLE_REF = "1d1ec7f7af181c5c6cf07f512ce336dbdb367246" # v5.2.0
-EXPECTED_PROMOTE_WORKFLOW_REF_FORMAT = "shakacode/control-plane-flow/.github/workflows/cpflow-promote-staging-to-production.yml@#{EXPECTED_STABLE_REF}"
+EXPECTED_PROMOTE_WORKFLOW_REF_FORMAT = "shakacode/control-plane-flow/.github/workflows/cpflow-promote-staging-to-production.yml@vX.Y.Z"
 EXPECTED_CPFLOW_CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 EXPECTED_CPFLOW_CHECKOUT_REPOSITORY = "shakacode/control-plane-flow"
-EXPECTED_PROMOTE_ACTIONS = %w[
-  cpflow-validate-config
-  cpflow-setup-environment
-  cpflow-detect-release-phase
-  cpflow-wait-for-health
-].freeze
-REVIEW_APP_RELEASE_JOBS = {
-  ".github/workflows/cpflow-deploy-review-app.yml" => "deploy",
-  ".github/workflows/cpflow-delete-review-app.yml" => "delete-review-app",
-}.freeze
 
-stable_refs = Hash.new { |hash, key| hash[key] = [] }
+refs = Hash.new { |hash, key| hash[key] = [] }
 
 Dir[".github/workflows/cpflow-*.yml"].sort.each do |path|
   doc = YAML.load_file(path, aliases: true)
@@ -181,10 +187,7 @@ Dir[".github/workflows/cpflow-*.yml"].sort.each do |path|
     end
 
     uses_ref = uses_match[1]
-    entry = "#{path}:#{job_name}"
-    # The released pair is checked independently above; other wrappers retain
-    # their existing stable cohort until a separately scoped migration.
-    stable_refs[uses_ref] << entry unless REVIEW_APP_RELEASE_JOBS[path] == job_name
+    refs[uses_ref] << "#{path}:#{job_name}"
 
     if job["uses"].to_s.match?(PROMOTE_WORKFLOW)
       abort "#{path}:#{job_name} must not call the cross-repo production reusable workflow; use a normal caller-repo job with environment: production"
@@ -194,109 +197,94 @@ Dir[".github/workflows/cpflow-*.yml"].sort.each do |path|
 end
 
 promote_path = ".github/workflows/cpflow-promote-staging-to-production.yml"
-promote_doc = YAML.load_file(promote_path, aliases: true)
-promote_job = promote_doc.fetch("jobs", {})["promote-to-production"]
+if File.exist?(promote_path)
+  promote_doc = YAML.load_file(promote_path, aliases: true)
+  promote_job = promote_doc.fetch("jobs", {})["promote-to-production"]
 
-unless promote_job
-  abort "#{promote_path}:promote-to-production job is missing"
+  unless promote_job
+    abort "#{promote_path}:promote-to-production job is missing"
+  end
+
+  if promote_job.key?("uses")
+    abort "#{promote_path}:promote-to-production must run as a normal caller-repo job, not a reusable workflow, so GitHub can expose production environment secrets"
+  end
+
+  # Older generated workflows use the string form; current ones add a deployment URL.
+  promote_environment = promote_job["environment"]
+  promote_environment = promote_environment["name"] if promote_environment.is_a?(Hash)
+  unless promote_environment.to_s == "production"
+    abort "#{promote_path}:promote-to-production must declare environment: production"
+  end
+
+  checkout_step = Array(promote_job["steps"]).find { |step| step["name"] == "Checkout control-plane-flow actions" }
+
+  unless checkout_step
+    abort "#{promote_path}:promote-to-production must include a Checkout control-plane-flow actions step"
+  end
+
+  unless checkout_step["uses"] == EXPECTED_CPFLOW_CHECKOUT_ACTION
+    abort "#{promote_path}:promote-to-production must use #{EXPECTED_CPFLOW_CHECKOUT_ACTION} for the Checkout control-plane-flow actions step"
+  end
+
+  checkout_with = checkout_step.fetch("with", {})
+  checkout_repository = checkout_with["repository"]
+  checkout_ref = checkout_with["ref"]
+
+  unless checkout_repository == EXPECTED_CPFLOW_CHECKOUT_REPOSITORY
+    abort "#{promote_path}:promote-to-production must check out #{EXPECTED_CPFLOW_CHECKOUT_REPOSITORY}"
+  end
+
+  if checkout_ref.to_s.strip.empty?
+    abort "#{promote_path}:promote-to-production must pin the Checkout control-plane-flow actions step"
+  end
+
+  refs[checkout_ref] << "#{promote_path}:promote-to-production"
+
+  setup_step = Array(promote_job["steps"]).find { |step| step["name"] == "Setup production environment" }
+
+  unless setup_step
+    abort "#{promote_path}:promote-to-production must include a Setup production environment step"
+  end
+
+  setup_ref = setup_step.fetch("with", {})["control_plane_flow_ref"]
+  setup_match = setup_ref.to_s.match(PROMOTE_WORKFLOW)
+
+  unless setup_match
+    abort "#{promote_path}:promote-to-production must pass a pinned production control_plane_flow_ref to setup, " \
+          "for example #{EXPECTED_PROMOTE_WORKFLOW_REF_FORMAT}"
+  end
+
+  refs[setup_match[1]] << "#{promote_path}:promote-to-production setup"
 end
 
-if promote_job.key?("uses")
-  abort "#{promote_path}:promote-to-production must run as a normal caller-repo job, not a reusable workflow, so GitHub can expose production environment secrets"
-end
-
-unless promote_job["environment"].to_s == "production"
-  abort "#{promote_path}:promote-to-production must declare environment: production"
-end
-
-checkout_step = Array(promote_job["steps"]).find { |step| step["name"] == "Checkout control-plane-flow actions" }
-
-unless checkout_step
-  abort "#{promote_path}:promote-to-production must include a Checkout control-plane-flow actions step"
-end
-
-unless checkout_step["uses"] == EXPECTED_CPFLOW_CHECKOUT_ACTION
-  abort "#{promote_path}:promote-to-production must use #{EXPECTED_CPFLOW_CHECKOUT_ACTION} for the Checkout control-plane-flow actions step"
-end
-
-checkout_with = checkout_step.fetch("with", {})
-checkout_repository = checkout_with["repository"]
-checkout_ref = checkout_with["ref"]
-
-unless checkout_repository == EXPECTED_CPFLOW_CHECKOUT_REPOSITORY
-  abort "#{promote_path}:promote-to-production must check out #{EXPECTED_CPFLOW_CHECKOUT_REPOSITORY}"
-end
-
-if checkout_ref.to_s.strip.empty?
-  abort "#{promote_path}:promote-to-production must pin the Checkout control-plane-flow actions step"
-end
-
-unless checkout_with["path"] == ".cpflow"
-  abort "#{promote_path}:promote-to-production must preserve the .cpflow source checkout"
-end
-
-stable_refs[checkout_ref] << "#{promote_path}:promote-to-production"
-
-expected_action_refs = EXPECTED_PROMOTE_ACTIONS.map do |name|
-  "#{EXPECTED_CPFLOW_CHECKOUT_REPOSITORY}/.github/actions/#{name}@#{EXPECTED_STABLE_REF}"
-end
-actual_action_refs = Array(promote_job["steps"]).filter_map do |step|
-  ref = step["uses"].to_s
-  ref if ref.include?("/cpflow-")
-end
-unless actual_action_refs == expected_action_refs
-  abort "#{promote_path}:promote-to-production must use the four immutable v5.2.0 actions in order"
-end
-
-setup_step = Array(promote_job["steps"]).find { |step| step["name"] == "Setup production environment" }
-
-unless setup_step
-  abort "#{promote_path}:promote-to-production must include a Setup production environment step"
-end
-
-setup_ref = setup_step.fetch("with", {})["control_plane_flow_ref"]
-setup_match = setup_ref.to_s.match(PROMOTE_WORKFLOW)
-
-unless setup_step.fetch("with", {})["working_directory"] == ".cpflow"
-  abort "#{promote_path}:promote-to-production must install from the .cpflow source checkout"
-end
-
-expected_git_dir = "${{ github.workspace }}/.cpflow/.git"
-unless setup_step.fetch("env", {})["GIT_DIR"] == expected_git_dir
-  abort "#{promote_path}:promote-to-production setup must use matching checkout metadata for archive packaging"
-end
-
-if promote_doc.fetch("env", {}).key?("GIT_DIR") ||
-   promote_doc.fetch("jobs", {}).values.any? { |job| job.fetch("env", {}).key?("GIT_DIR") } ||
-   promote_doc.fetch("jobs", {}).values.flat_map { |job| Array(job["steps"]) }.any? do |step|
-     !step.equal?(setup_step) && step.fetch("env", {}).key?("GIT_DIR")
-   end
-  abort "#{promote_path}:GIT_DIR must be scoped only to the setup step"
-end
-
-unless setup_match
-  abort "#{promote_path}:promote-to-production must pass a pinned production control_plane_flow_ref to setup, " \
-        "for example #{EXPECTED_PROMOTE_WORKFLOW_REF_FORMAT}"
-end
-
-stable_refs[setup_match[1]] << "#{promote_path}:promote-to-production setup"
-
-if stable_refs.empty?
-  abort "no stable upstream cpflow refs found outside the released review-app pair"
-elsif stable_refs.length > 1
-  stable_refs.each do |ref, paths|
+if refs.empty?
+  puts "no upstream cpflow reusable workflow refs found"
+elsif refs.length > 1
+  refs.each do |ref, paths|
     puts "#{ref}: #{paths.uniq.sort.join(', ')}"
   end
-  abort "non-review-app cpflow workflow wrappers use multiple upstream refs: #{stable_refs.keys.sort.join(', ')}"
-elsif stable_refs.keys.fetch(0) != EXPECTED_STABLE_REF
-  abort "non-review-app cpflow sources must retain the immutable v5.2.0 release"
+  abort "cpflow workflow wrappers use multiple upstream refs: #{refs.keys.sort.join(', ')}"
+else
+  puts "cpflow refs: #{refs.keys.sort.join(', ')}"
 end
-
-puts "cpflow stable refs outside released review-app pair: #{stable_refs.keys.fetch(0)}"
 RUBY
 
 echo "==> actionlint"
-actionlint \
-  -ignore "SC2129" \
-  -ignore 'property "workflow_(ref|sha|repository|file_path)" is not defined in object type' \
-  .github/workflows/cpflow-*.yml
+shopt -s nullglob
+cpflow_workflows=(.github/workflows/cpflow-*.yml)
+if [[ ${#cpflow_workflows[@]} -gt 0 ]]; then
+  actionlint \
+    -ignore "SC2129" \
+    -ignore 'property "workflow_(ref|sha|repository|file_path)" is not defined in object type' \
+    "${cpflow_workflows[@]}"
+fi
+
+custom_validator="bin/test-cpflow-github-flow-custom"
+if [[ -e "$custom_validator" || -L "$custom_validator" ]]; then
+  if [[ ! -f "$custom_validator" || ! -x "$custom_validator" ]]; then
+    echo "Custom validator must be an executable file: $custom_validator" >&2
+    exit 1
+  fi
+  echo "==> downstream cpflow GitHub flow checks"
+  "$ROOT/$custom_validator" "${cpflow_cmd[@]}"
+fi
