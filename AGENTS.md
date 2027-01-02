@@ -46,7 +46,8 @@ Configured in `config/initializers/react_on_rails_pro.rb` and served by `rendere
 | `/no-router` | `PagesController#no_router` (`application`) | React + Redux (`commentsStore`) without React Router (`App`) |
 | `/simple` | `PagesController#simple` (`application`) | Client-only React (`SimpleCommentScreen`, `prerender: false`) |
 | `/rescript` | `PagesController#rescript` (`application`) | ReScript (`client/app/bundles/comments/rescript/`, `bsconfig.json`, `in-source: true`, `.res.js` output) wrapped by `ReScriptShow/ror_components/RescriptShow.jsx` |
-| `/stimulus`, `/comments`, `/horizontal-form`, `/stacked-form`, `/inline-form`, `/comment-list` | `CommentsController` (`stimulus_layout`) | Stimulus (`client/app/controllers/comments_controller.js` via `client/app/packs/stimulus-bundle.js`, `Turbo.session.drive = false`) + Turbo Frames + classic Rails CRUD |
+| `/stimulus`, `/comments` | `CommentsController` (`stimulus_layout`) | Stimulus (`client/app/controllers/comments_controller.js` via `client/app/packs/stimulus-bundle.js`, `Turbo.session.drive = false`) + classic Rails CRUD |
+| `/horizontal-form`, `/stacked-form`, `/inline-form`, `/comment-list` | `CommentsController` (partial / no layout) | Turbo Frame HTML fragments (`render partial: "comments/turbo/..."`) |
 
 - **Comments DB & Action Cable:** PostgreSQL (`db/schema.rb`, `comments` table). `Comment` (`app/models/comment.rb`) broadcasts via `after_commit` → `CommentRelayJob` → `CommentsChannel` (`stream_from "comments"`, mounted at `/cable`; Redis adapter in dev/prod, `async` in test). `lib/tasks/daily.rake` (`rake daily`) deletes comments older than 24 hours. Keep the historic dev DB name (`react-webpack-rails-tutoria-developmentl`) in `config/database.yml`.
 
@@ -71,7 +72,7 @@ bin/conductor-exec bin/setup --skip-server
 bin/conductor-exec bin/dev
 
 # Local validation script (starts/reuses Node renderer on port 3800, then runs bin/ci;
-# bin/ci skips prettier and scss_lint — run those below for formatting or SCSS edits)
+# bin/ci omits scss_lint — also run `bundle exec rake lint:scss` for SCSS edits)
 .agents/shaka/bin/validate
 
 # Check-only targeted checks (SSR/RSC RSpec specs need `yarn build:test` + Node renderer running)
@@ -79,7 +80,7 @@ bin/conductor-exec bin/rspec
 bin/conductor-exec yarn test:client
 bin/conductor-exec bin/rubocop
 bin/conductor-exec yarn lint:eslint
-bin/conductor-exec yarn lint:prettier
+bin/conductor-exec yarn prettier --list-different <changed-files> # repo-wide `yarn lint:prettier` flags pre-existing/generated files
 bin/conductor-exec bundle exec rake lint:scss
 
 # Auto-fixing / mutating commands (rewrite files in place)
@@ -101,7 +102,7 @@ bin/conductor-exec git commit -m "message"
   - `spec/rescript/`, `spec/stimulus/` — browser specs for `/rescript` and `/stimulus`
   - `spec/initializers/react_on_rails_pro_spec.rb`, `spec/cpflow_review_app_contract_spec.rb` — Pro config and `cpflow` contract specs
   - `client/__tests__/` & `client/app/**/*.spec.js(x)` — Jest unit tests (`yarn test:client`)
-- **Running RSpec & CI locally:** `config/initializers/react_on_rails.rb` pins test `generated_assets_dir` to `public/packs`, and `spec/rails_helper.rb` auto-compiles only `:js`/`:server_rendering`-tagged specs. For standalone `bin/rspec`, build test assets with `yarn build:test` and start `node renderer/node-renderer.js` first; `bin/ci` runs setup, RuboCop, ESLint, test asset builds, RSpec, and Jest (requiring only the renderer running), and `.agents/shaka/bin/validate` manages the renderer automatically. Also run `yarn lint:prettier` and `bundle exec rake lint:scss` when changing JS formatting or SCSS so local checks match `lint_test.yml`.
+- **Running RSpec & CI locally:** `config/initializers/react_on_rails.rb` pins test `generated_assets_dir` to `public/packs`, and `spec/rails_helper.rb` auto-compiles only `:js`/`:server_rendering`-tagged specs. For standalone `bin/rspec`, build test assets with `yarn build:test` and start `node renderer/node-renderer.js` first; `bin/ci` runs setup, RuboCop, ESLint, test asset builds, RSpec, and Jest (requiring PostgreSQL, Chrome, and the renderer running), and `.agents/shaka/bin/validate` manages the renderer automatically. For SCSS edits, also run `bundle exec rake lint:scss` (covered by `lint_test.yml` via `rake lint`, which mutates JS via `yarn lint:prettier --w` rather than failing on formatting).
 - **GitHub Actions workflows:** `rspec_test.yml` (`rake ci:rspec` with Postgres, Chrome/Xvfb, and Node renderer), `lint_test.yml` (`rake lint`), `js_test.yml` (`rake ci:js`), and `demo-fleet-smoke.yml` all run on pushes/PRs to `master` (plus weekly schedule for smoke). `claude-code-review.yml` runs on non-draft same-repo PRs.
 
 ## Deployment (Control Plane)
