@@ -3,9 +3,7 @@
 See [Yak Shaving Failing Integration Tests with React and Rails](https://blog.shakacode.com/yak-shaving-failing-integration-tests-with-react-a93444886c8c#.io9464uvz)
 
 ## CI
-See `.github/workflows/rspec_test.yml` for the driver configuration used in GitHub Actions CI.
-
-  `DRIVER=selenium_chrome bundle exec rake`
+See `.github/workflows/rspec_test.yml` for the GitHub Actions RSpec setup (`bundle exec rake ci:rspec`). Capybara and system specs are configured in `spec/rails_helper.rb` to use the `:headless_chrome` driver.
   
 ## Driver Options
 
