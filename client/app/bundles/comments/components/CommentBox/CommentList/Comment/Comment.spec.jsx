@@ -28,4 +28,15 @@ describe('Comment', () => {
     expect(comment).toBeInTheDocument();
     expect(comment).toHaveTextContent('Hi!');
   });
+
+  it('sanitizes script tags and javascript links while keeping safe markup', () => {
+    const scheme = 'javascript';
+    const text = `Hello **world** <script>alert(1)</script> [click](${scheme}:alert(1))`;
+    const { container } = render(<Comment author="Frank" text={text} />);
+
+    const comment = container.querySelector('.js-comment-text');
+    expect(comment.querySelector('script')).toBeNull();
+    expect(comment.innerHTML).not.toContain(`${scheme}:`);
+    expect(comment.querySelector('strong')).toHaveTextContent('world');
+  });
 });

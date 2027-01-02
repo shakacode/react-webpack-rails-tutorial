@@ -3,11 +3,7 @@
 See [Yak Shaving Failing Integration Tests with React and Rails](https://blog.shakacode.com/yak-shaving-failing-integration-tests-with-react-a93444886c8c#.io9464uvz)
 
 ## CI
-See the .travis.yml file, at the bottom, to see what driver is used by Travis.
-
-  `DRIVER=selenium bundle exec rake`
-
-Codeship is set to use the default driver.  
+See `.github/workflows/rspec_test.yml` for the GitHub Actions RSpec setup (`bundle exec rake ci:rspec`). Capybara and system specs are configured in `spec/rails_helper.rb` to use the `:headless_chrome` driver.
   
 ## Driver Options
 
