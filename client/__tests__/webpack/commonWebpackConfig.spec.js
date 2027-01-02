@@ -4,185 +4,121 @@ const { merge } = require('webpack-merge');
 const deepFreeze = (value) => {
   if (value && typeof value === 'object' && !(value instanceof RegExp)) {
     Object.freeze(value);
-    Object.values(value).forEach((entry) => {
-      deepFreeze(entry);
-    });
+    Object.values(value).forEach(deepFreeze);
   }
   return value;
 };
 
-const findLoader = (rule, loaderName) => {
-  if (!Array.isArray(rule?.use)) return undefined;
-  return rule.use.find((loader) => {
-    const name = typeof loader === 'string' ? loader : loader?.loader;
-    return typeof name === 'string' && name.includes(loaderName);
-  });
+const findLoader = (rule, loaderName) =>
+  Array.isArray(rule?.use)
+    ? rule.use.find((l) => (typeof l === 'string' ? l : l?.loader)?.includes(loaderName))
+    : undefined;
+
+const makeSharedBase = () => {
+  const cssModules = { auto: true, namedExport: true, exportLocalsConvention: 'camelCaseOnly' };
+  const sassOptions = { sourceMap: true, sassOptions: { quietDeps: true } };
+  const base = {
+    entry: { app: './client/app/packs/client-bundle.js' },
+    module: {
+      rules: [
+        { oneOf: [{ resourceQuery: /raw/, type: 'asset/source' }] },
+        {
+          test: /\.(css)$/i,
+          use: ['style-loader', { loader: 'css-loader', options: { sourceMap: true, modules: cssModules } }],
+        },
+        {
+          test: /\.(scss|sass)$/i,
+          use: [
+            'style-loader',
+            { loader: 'css-loader', options: { sourceMap: true, modules: { ...cssModules } } },
+            { loader: 'sass-loader', options: sassOptions },
+          ],
+        },
+        { test: /\.(js|jsx)$/, use: () => [{ loader: 'swc-loader' }] },
+      ],
+    },
+  };
+  return { base, cssModules, sassOptions };
 };
 
 describe('commonWebpackConfig', () => {
-  describe('immutable loader updates (mocked Shakapacker)', () => {
-    beforeEach(() => {
-      jest.resetModules();
-    });
-
+  describe('immutable loader updates', () => {
+    beforeEach(() => jest.resetModules());
     afterEach(() => {
       jest.dontMock('shakapacker');
       jest.restoreAllMocks();
     });
 
-    const loadWithMockBase = (baseConfigFactory) => {
-      jest.doMock('shakapacker', () => ({
-        generateWebpackConfig: baseConfigFactory,
-        merge,
-      }));
+    const loadWithBase = (factory) => {
+      jest.doMock('shakapacker', () => ({ generateWebpackConfig: factory, merge }));
       return require('../../../config/webpack/commonWebpackConfig');
     };
 
-    it('updates CSS and Sass loader options without mutating mutable or frozen shared base configs', () => {
-      const makeSharedBaseConfig = () => {
-        const sharedCssModules = {
-          auto: true,
-          namedExport: true,
-          exportLocalsConvention: 'camelCaseOnly',
-        };
-        const sharedSassOptions = {
-          sourceMap: true,
-          sassOptions: { quietDeps: true },
-        };
-        const baseConfig = {
-          entry: { app: './client/app/packs/client-bundle.js' },
-          module: {
-            rules: [
-              { oneOf: [{ resourceQuery: /raw/, type: 'asset/source' }] },
-              {
-                test: /\.(css)$/i,
-                use: [
-                  'style-loader',
-                  {
-                    loader: 'css-loader',
-                    options: {
-                      sourceMap: true,
-                      modules: sharedCssModules,
-                    },
-                  },
-                ],
-              },
-              {
-                test: /\.(scss|sass)$/i,
-                use: [
-                  'style-loader',
-                  {
-                    loader: 'css-loader',
-                    options: {
-                      sourceMap: true,
-                      modules: {
-                        auto: true,
-                        namedExport: true,
-                        exportLocalsConvention: 'camelCaseOnly',
-                      },
-                    },
-                  },
-                  {
-                    loader: 'sass-loader',
-                    options: sharedSassOptions,
-                  },
-                ],
-              },
-              {
-                test: /\.(js|jsx)$/,
-                use: () => [{ loader: 'swc-loader' }],
-              },
-            ],
-          },
-        };
-        return { baseConfig, sharedCssModules, sharedSassOptions };
-      };
+    test.each([false, true])('does not mutate shared base config when frozen=%s', (freeze) => {
+      const { base, cssModules, sassOptions } = makeSharedBase();
+      if (freeze) deepFreeze(base);
 
-      const verifyConfig = (freeze) => {
-        jest.resetModules();
-        const { baseConfig, sharedCssModules, sharedSassOptions } = makeSharedBaseConfig();
-        if (freeze) {
-          deepFreeze(baseConfig);
-        }
+      const commonWebpackConfig = loadWithBase(() => base);
+      const result1 = commonWebpackConfig();
+      const result2 = commonWebpackConfig();
 
-        const commonWebpackConfig = loadWithMockBase(() => baseConfig);
-        const result1 = commonWebpackConfig();
-        const result2 = commonWebpackConfig();
+      const cssLoader1 = findLoader(result1.module.rules[1], 'css-loader');
+      const scssRule1 = result1.module.rules[2];
+      const scssRule2 = result2.module.rules[2];
+      const sassLoader1 = findLoader(scssRule1, 'sass-loader');
+      const resources1 = scssRule1.use.filter((l) => l?.loader === 'sass-resources-loader');
+      const resources2 = scssRule2.use.filter((l) => l?.loader === 'sass-resources-loader');
 
-        const cssRule1 = result1.module.rules.find((r) => r.test?.toString() === '/\\.(css)$/i');
-        const scssRule1 = result1.module.rules.find((r) => r.test?.toString() === '/\\.(scss|sass)$/i');
-        const cssRule2 = result2.module.rules.find((r) => r.test?.toString() === '/\\.(css)$/i');
-        const scssRule2 = result2.module.rules.find((r) => r.test?.toString() === '/\\.(scss|sass)$/i');
+      expect(cssLoader1.options.modules).toEqual({
+        auto: true,
+        namedExport: false,
+        exportLocalsConvention: 'camelCase',
+      });
+      expect(findLoader(scssRule1, 'css-loader').options.modules).toEqual({
+        auto: true,
+        namedExport: false,
+        exportLocalsConvention: 'camelCase',
+      });
+      expect(sassLoader1.options).toEqual({
+        sourceMap: true,
+        sassOptions: { quietDeps: true },
+        api: 'modern',
+      });
+      expect(resources1).toEqual([
+        {
+          loader: 'sass-resources-loader',
+          options: { resources: './client/app/assets/styles/app-variables.scss' },
+        },
+      ]);
+      expect(resources2).toHaveLength(1);
+      expect(scssRule1.use[scssRule1.use.length - 1]).toBe(resources1[0]);
+      expect(resources1[0].options).not.toBe(resources2[0].options);
 
-        const cssLoader1 = findLoader(cssRule1, 'css-loader');
-        const scssCssLoader1 = findLoader(scssRule1, 'css-loader');
-        const sassLoader1 = findLoader(scssRule1, 'sass-loader');
-        const sassResources1 = scssRule1.use.filter((l) => l?.loader === 'sass-resources-loader');
-        const sassResources2 = scssRule2.use.filter((l) => l?.loader === 'sass-resources-loader');
+      // Shared base objects and references remain untouched
+      expect(cssLoader1.options.modules).not.toBe(cssModules);
+      expect(sassLoader1.options).not.toBe(sassOptions);
+      expect(scssRule1.use).not.toBe(base.module.rules[2].use);
+      expect(cssModules).toEqual({
+        auto: true,
+        namedExport: true,
+        exportLocalsConvention: 'camelCaseOnly',
+      });
+      expect(sassOptions).toEqual({ sourceMap: true, sassOptions: { quietDeps: true } });
+      expect(base.module.rules[2].use).toHaveLength(3);
 
-        expect(cssLoader1.options.modules).toEqual({
-          auto: true,
-          namedExport: false,
-          exportLocalsConvention: 'camelCase',
-        });
-        expect(scssCssLoader1.options.modules).toEqual({
-          auto: true,
-          namedExport: false,
-          exportLocalsConvention: 'camelCase',
-        });
-        expect(sassLoader1.options).toEqual({
-          sourceMap: true,
-          sassOptions: { quietDeps: true },
-          api: 'modern',
-        });
-        expect(sassResources1).toEqual([
-          {
-            loader: 'sass-resources-loader',
-            options: { resources: './client/app/assets/styles/app-variables.scss' },
-          },
-        ]);
-        expect(sassResources2).toHaveLength(1);
-        expect(scssRule1.use[scssRule1.use.length - 1]).toBe(sassResources1[0]);
-        expect(sassResources1[0].options).not.toBe(sassResources2[0].options);
-
-        // Returned objects do not alias shared base references
-        expect(cssLoader1.options.modules).not.toBe(sharedCssModules);
-        expect(sassLoader1.options).not.toBe(sharedSassOptions);
-        expect(scssRule1.use).not.toBe(baseConfig.module.rules[2].use);
-
-        // Shared base objects remain completely unchanged
-        expect(sharedCssModules).toEqual({
-          auto: true,
-          namedExport: true,
-          exportLocalsConvention: 'camelCaseOnly',
-        });
-        expect(sharedSassOptions).toEqual({
-          sourceMap: true,
-          sassOptions: { quietDeps: true },
-        });
-        expect(baseConfig.module.rules[2].use).toHaveLength(3);
-
-        // Mutating one generated config does not affect subsequent configs
-        cssLoader1.options.modules.exportOnlyLocals = true;
-        const cssLoader2 = findLoader(cssRule2, 'css-loader');
-        expect(cssLoader2.options.modules.exportOnlyLocals).toBeUndefined();
-      };
-
-      verifyConfig(false);
-      verifyConfig(true);
+      // Mutating one result does not leak into another
+      cssLoader1.options.modules.exportOnlyLocals = true;
+      expect(
+        findLoader(result2.module.rules[1], 'css-loader').options.modules.exportOnlyLocals,
+      ).toBeUndefined();
     });
 
-    it('handles string sass-loader and sass-loader without options immutably', () => {
+    it('handles string and optionless sass-loader entries immutably', () => {
       const stringBase = deepFreeze({
-        module: {
-          rules: [{ test: /\.scss$/i, use: ['style-loader', 'sass-loader'] }],
-        },
+        module: { rules: [{ test: /\.scss$/i, use: ['style-loader', 'sass-loader'] }] },
       });
-      const commonWithString = loadWithMockBase(() => stringBase);
-      const stringResult = commonWithString();
-      const stringSassLoader = findLoader(stringResult.module.rules[0], 'sass-loader');
-
-      expect(stringSassLoader).toEqual({
+      const stringResult = loadWithBase(() => stringBase)();
+      expect(findLoader(stringResult.module.rules[0], 'sass-loader')).toEqual({
         loader: 'sass-loader',
         options: { api: 'modern' },
       });
@@ -191,22 +127,17 @@ describe('commonWebpackConfig', () => {
       jest.resetModules();
 
       const noOptionsBase = deepFreeze({
-        module: {
-          rules: [{ test: /\.scss$/i, use: [{ loader: 'sass-loader' }] }],
-        },
+        module: { rules: [{ test: /\.scss$/i, use: [{ loader: 'sass-loader' }] }] },
       });
-      const commonWithoutOptions = loadWithMockBase(() => noOptionsBase);
-      const noOptionsResult = commonWithoutOptions();
-      const noOptionsSassLoader = findLoader(noOptionsResult.module.rules[0], 'sass-loader');
-
-      expect(noOptionsSassLoader).toEqual({
+      const noOptionsResult = loadWithBase(() => noOptionsBase)();
+      expect(findLoader(noOptionsResult.module.rules[0], 'sass-loader')).toEqual({
         loader: 'sass-loader',
         options: { api: 'modern' },
       });
       expect(noOptionsBase.module.rules[0].use[0]).toEqual({ loader: 'sass-loader' });
     });
 
-    it('warns and still returns merged config when no SCSS rule with array use exists', () => {
+    it('warns when no SCSS rule exists and preserves non-module css-loader', () => {
       const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
       const base = deepFreeze({
         module: {
@@ -223,9 +154,7 @@ describe('commonWebpackConfig', () => {
         },
       });
 
-      const commonWebpackConfig = loadWithMockBase(() => base);
-      const result = commonWebpackConfig();
-
+      const result = loadWithBase(() => base)();
       expect(warnSpy).toHaveBeenCalledWith('No SCSS rule with use array found in webpack config');
       expect(result.module.rules[0].use).toEqual(['style-loader']);
       expect(result.module.rules[1].use[0].options.modules).toEqual({
@@ -237,12 +166,10 @@ describe('commonWebpackConfig', () => {
     });
   });
 
-  describe('real Shakapacker integration smoke test', () => {
-    beforeEach(() => {
-      jest.resetModules();
-    });
+  describe('real Shakapacker smoke test', () => {
+    beforeEach(() => jest.resetModules());
 
-    it('produces expected CSS/Sass rules and keeps client, server, and RSC CSS module configs isolated', () => {
+    it('configures CSS/Sass rules and keeps client, server, and RSC CSS modules isolated', () => {
       const commonWebpackConfig = require('../../../config/webpack/commonWebpackConfig');
       const clientWebpackConfig = require('../../../config/webpack/clientWebpackConfig');
       const { default: serverWebpackConfig } = require('../../../config/webpack/serverWebpackConfig');
@@ -262,25 +189,19 @@ describe('commonWebpackConfig', () => {
         namedExport: false,
         exportLocalsConvention: 'camelCase',
       });
-      expect(findLoader(scssRule, 'sass-loader').options).toMatchObject({
-        api: 'modern',
-      });
+      expect(findLoader(scssRule, 'sass-loader').options).toMatchObject({ api: 'modern' });
       expect(findLoader(scssRule, 'sass-resources-loader')).toEqual({
         loader: 'sass-resources-loader',
         options: { resources: './client/app/assets/styles/app-variables.scss' },
       });
 
-      const clientConfig = clientWebpackConfig();
-      const serverConfig = serverWebpackConfig();
-      const rscConfig = rscWebpackConfig();
+      const clientCss = clientWebpackConfig().module.rules.find((r) => r.test && '.css'.match(r.test));
+      const serverCss = serverWebpackConfig().module.rules.find((r) => r.test && '.css'.match(r.test));
+      const rscCss = rscWebpackConfig().module.rules.find((r) => r.test && '.css'.match(r.test));
 
-      const clientCssRule = clientConfig.module.rules.find((r) => r.test && '.css'.match(r.test));
-      const serverCssRule = serverConfig.module.rules.find((r) => r.test && '.css'.match(r.test));
-      const rscCssRule = rscConfig.module.rules.find((r) => r.test && '.css'.match(r.test));
-
-      expect(findLoader(serverCssRule, 'css-loader').options.modules.exportOnlyLocals).toBe(true);
-      expect(findLoader(rscCssRule, 'css-loader').options.modules.exportOnlyLocals).toBe(true);
-      expect(findLoader(clientCssRule, 'css-loader').options.modules.exportOnlyLocals).toBeUndefined();
+      expect(findLoader(serverCss, 'css-loader').options.modules.exportOnlyLocals).toBe(true);
+      expect(findLoader(rscCss, 'css-loader').options.modules.exportOnlyLocals).toBe(true);
+      expect(findLoader(clientCss, 'css-loader').options.modules.exportOnlyLocals).toBeUndefined();
     });
   });
 });

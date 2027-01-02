@@ -36,80 +36,6 @@ const ignoreWarningsConfig = {
   ignoreWarnings: [/Module not found: Error: Can't resolve 'react-dom\/client'/],
 };
 
-const getLoaderName = (loader) => (typeof loader === 'string' ? loader : loader?.loader);
-
-const updateCssLoader = (loader) => {
-  const loaderName = getLoaderName(loader);
-  if (!loaderName?.includes('css-loader') || !loader?.options?.modules) {
-    return loader;
-  }
-
-  return {
-    ...loader,
-    options: {
-      ...loader.options,
-      modules: {
-        ...loader.options.modules,
-        namedExport: false,
-        exportLocalsConvention: 'camelCase',
-      },
-    },
-  };
-};
-
-// Use modern API for better performance and to support sass-resources-loader
-// (uses the Sass JavaScript API instead of the legacy Node API)
-const updateSassLoader = (loader) => {
-  const loaderName = getLoaderName(loader);
-  if (!loaderName?.includes('sass-loader')) {
-    return loader;
-  }
-
-  if (typeof loader === 'string') {
-    return {
-      loader,
-      options: { api: 'modern' },
-    };
-  }
-
-  return {
-    ...loader,
-    options: {
-      ...loader.options,
-      api: 'modern',
-    },
-  };
-};
-
-const updateRule = (rule, isScss) => {
-  if (!Array.isArray(rule.use)) {
-    return rule;
-  }
-
-  let changed = isScss;
-  const updatedUse = rule.use.map((loader) => {
-    let nextLoader = updateCssLoader(loader);
-    if (isScss) {
-      nextLoader = updateSassLoader(nextLoader);
-    }
-    if (nextLoader !== loader) {
-      changed = true;
-    }
-    return nextLoader;
-  });
-
-  if (!changed) {
-    return rule;
-  }
-
-  return {
-    ...rule,
-    use: isScss
-      ? [...updatedUse, { ...sassLoaderConfig, options: { ...sassLoaderConfig.options } }]
-      : updatedUse,
-  };
-};
-
 /**
  * Generates the common webpack/rspack configuration used by both client and server bundles.
  *
@@ -138,19 +64,51 @@ const commonWebpackConfig = () => {
   // Shakapacker 9 changed default to namedExport: true, breaking existing imports like:
   // import css from './file.module.scss'
   // This ensures css is an object with properties, not undefined
-  const updatedRules = baseWebpackConfig.module.rules.map((rule, index) =>
-    updateRule(rule, index === scssConfigIndex),
-  );
+  const rules = baseWebpackConfig.module.rules.map((rule, index) => {
+    if (!Array.isArray(rule.use)) return rule;
 
-  const updatedBaseConfig = {
-    ...baseWebpackConfig,
-    module: {
-      ...baseWebpackConfig.module,
-      rules: updatedRules,
+    const use = rule.use.map((loader) => {
+      const loaderName = typeof loader === 'string' ? loader : loader?.loader;
+      if (loaderName?.includes('css-loader') && loader?.options?.modules) {
+        return {
+          ...loader,
+          options: {
+            ...loader.options,
+            modules: {
+              ...loader.options.modules,
+              namedExport: false,
+              exportLocalsConvention: 'camelCase',
+            },
+          },
+        };
+      }
+      if (index === scssConfigIndex && loaderName?.includes('sass-loader')) {
+        // Use modern API for better performance and to support sass-resources-loader
+        return typeof loader === 'string'
+          ? { loader, options: { api: 'modern' } }
+          : { ...loader, options: { ...loader.options, api: 'modern' } };
+      }
+      return loader;
+    });
+
+    return {
+      ...rule,
+      use: index === scssConfigIndex ? [...use, sassLoaderConfig] : use,
+    };
+  });
+
+  return merge(
+    {},
+    {
+      ...baseWebpackConfig,
+      module: {
+        ...baseWebpackConfig.module,
+        rules,
+      },
     },
-  };
-
-  return merge({}, updatedBaseConfig, commonOptions, ignoreWarningsConfig);
+    commonOptions,
+    ignoreWarningsConfig,
+  );
 };
 
 module.exports = commonWebpackConfig;
