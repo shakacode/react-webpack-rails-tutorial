@@ -39,9 +39,8 @@ const ignoreWarningsConfig = {
 /**
  * Generates the common webpack/rspack configuration used by both client and server bundles.
  *
- * IMPORTANT: This function calls generateWebpackConfig() fresh on each invocation, so mutations
- * to the returned config are safe and won't affect other builds. The config is regenerated
- * for each build (client, server, etc.).
+ * Updates CSS and Sass loader options immutably via object and array spreads so shared
+ * objects returned by Shakapacker are never mutated in place.
  *
  * Key customizations:
  * - CSS Modules: Configured for default exports (namedExport: false) for backward compatibility
@@ -51,67 +50,65 @@ const ignoreWarningsConfig = {
  * @returns {Object} Webpack/Rspack configuration object (auto-detected based on shakapacker.yml)
  */
 const commonWebpackConfig = () => {
-  // Generate fresh config - safe to mutate since it's a new object each time
   const baseWebpackConfig = generateWebpackConfig();
-
-  // Fix CSS Modules to use default exports for backward compatibility
-  // Shakapacker 9 changed default to namedExport: true, breaking existing imports like:
-  // import css from './file.module.scss'
-  // This ensures css is an object with properties, not undefined
-  baseWebpackConfig.module.rules.forEach((rule) => {
-    if (rule.use && Array.isArray(rule.use)) {
-      const cssLoader = rule.use.find((loader) => {
-        const loaderName = typeof loader === 'string' ? loader : loader?.loader;
-        return loaderName?.includes('css-loader');
-      });
-
-      if (cssLoader?.options?.modules) {
-        cssLoader.options.modules.namedExport = false;
-        cssLoader.options.modules.exportLocalsConvention = 'camelCase';
-      }
-    }
-  });
-
-  const scssConfigIndex = baseWebpackConfig.module.rules.findIndex((config) =>
-    '.scss'.match(config.test) && config.use,
+  const scssConfigIndex = baseWebpackConfig.module.rules.findIndex(
+    (rule) => rule.test && '.scss'.match(rule.test) && Array.isArray(rule.use),
   );
 
   if (scssConfigIndex === -1) {
     console.warn('No SCSS rule with use array found in webpack config');
     // Not throwing error since config might work without SCSS
-  } else {
-    // Configure sass-loader to use the modern API
-    const scssRule = baseWebpackConfig.module.rules[scssConfigIndex];
-    const sassLoaderIndex = scssRule.use.findIndex((loader) => {
-      if (typeof loader === 'string') {
-        return loader.includes('sass-loader');
-      }
-      return loader.loader && loader.loader.includes('sass-loader');
-    });
-
-    if (sassLoaderIndex !== -1) {
-      const sassLoader = scssRule.use[sassLoaderIndex];
-      if (typeof sassLoader === 'string') {
-        scssRule.use[sassLoaderIndex] = {
-          loader: sassLoader,
-          options: {
-            // Use modern API for better performance and to support sass-resources-loader
-            // The modern API uses the Sass JavaScript API instead of the legacy Node API
-            api: 'modern'
-          }
-        };
-      } else {
-        sassLoader.options = sassLoader.options || {};
-        // Use modern API for better performance and to support sass-resources-loader
-        // The modern API uses the Sass JavaScript API instead of the legacy Node API
-        sassLoader.options.api = 'modern';
-      }
-    }
-
-    baseWebpackConfig.module.rules[scssConfigIndex].use.push(sassLoaderConfig);
   }
 
-  return merge({}, baseWebpackConfig, commonOptions, ignoreWarningsConfig);
+  // Fix CSS Modules to use default exports for backward compatibility
+  // Shakapacker 9 changed default to namedExport: true, breaking existing imports like:
+  // import css from './file.module.scss'
+  // This ensures css is an object with properties, not undefined
+  const rules = baseWebpackConfig.module.rules.map((rule, index) => {
+    if (!Array.isArray(rule.use)) return rule;
+
+    const use = rule.use.map((loader) => {
+      const loaderName = typeof loader === 'string' ? loader : loader?.loader;
+      if (loaderName?.includes('css-loader') && loader?.options?.modules) {
+        return {
+          ...loader,
+          options: {
+            ...loader.options,
+            modules: {
+              ...loader.options.modules,
+              namedExport: false,
+              exportLocalsConvention: 'camelCase',
+            },
+          },
+        };
+      }
+      if (index === scssConfigIndex && loaderName?.includes('sass-loader')) {
+        // Use modern API for better performance and to support sass-resources-loader
+        return typeof loader === 'string'
+          ? { loader, options: { api: 'modern' } }
+          : { ...loader, options: { ...loader.options, api: 'modern' } };
+      }
+      return loader;
+    });
+
+    return {
+      ...rule,
+      use: index === scssConfigIndex ? [...use, sassLoaderConfig] : use,
+    };
+  });
+
+  return merge(
+    {},
+    {
+      ...baseWebpackConfig,
+      module: {
+        ...baseWebpackConfig.module,
+        rules,
+      },
+    },
+    commonOptions,
+    ignoreWarningsConfig,
+  );
 };
 
 module.exports = commonWebpackConfig;
