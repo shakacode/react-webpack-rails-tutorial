@@ -1,9 +1,7 @@
 // https://gist.github.com/andyjbas/9962218
 // disable_animations.js
 
-// No idea which of these is more helpful.
-// They both resulted in crashes:
-// https://travis-ci.org/shakacode/react-webpack-rails-tutorial/builds/178794772
+// Reference on disabling CSS animations for Capybara specs:
 // http://marcgg.com/blog/2015/01/05/css-animations-failing-capybara-specs/
 const disableAnimationStyles =
   '-webkit-transition: none !important;' +
