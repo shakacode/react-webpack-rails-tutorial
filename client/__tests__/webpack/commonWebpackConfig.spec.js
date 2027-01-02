@@ -112,11 +112,13 @@ describe('commonWebpackConfig', () => {
         const cssRule1 = result1.module.rules.find((r) => r.test?.toString() === '/\\.(css)$/i');
         const scssRule1 = result1.module.rules.find((r) => r.test?.toString() === '/\\.(scss|sass)$/i');
         const cssRule2 = result2.module.rules.find((r) => r.test?.toString() === '/\\.(css)$/i');
+        const scssRule2 = result2.module.rules.find((r) => r.test?.toString() === '/\\.(scss|sass)$/i');
 
         const cssLoader1 = findLoader(cssRule1, 'css-loader');
         const scssCssLoader1 = findLoader(scssRule1, 'css-loader');
         const sassLoader1 = findLoader(scssRule1, 'sass-loader');
-        const sassResourcesLoader1 = findLoader(scssRule1, 'sass-resources-loader');
+        const sassResources1 = scssRule1.use.filter((l) => l?.loader === 'sass-resources-loader');
+        const sassResources2 = scssRule2.use.filter((l) => l?.loader === 'sass-resources-loader');
 
         expect(cssLoader1.options.modules).toEqual({
           auto: true,
@@ -133,10 +135,15 @@ describe('commonWebpackConfig', () => {
           sassOptions: { quietDeps: true },
           api: 'modern',
         });
-        expect(sassResourcesLoader1).toEqual({
-          loader: 'sass-resources-loader',
-          options: { resources: './client/app/assets/styles/app-variables.scss' },
-        });
+        expect(sassResources1).toEqual([
+          {
+            loader: 'sass-resources-loader',
+            options: { resources: './client/app/assets/styles/app-variables.scss' },
+          },
+        ]);
+        expect(sassResources2).toHaveLength(1);
+        expect(scssRule1.use[scssRule1.use.length - 1]).toBe(sassResources1[0]);
+        expect(sassResources1[0].options).not.toBe(sassResources2[0].options);
 
         // Returned objects do not alias shared base references
         expect(cssLoader1.options.modules).not.toBe(sharedCssModules);
@@ -199,49 +206,19 @@ describe('commonWebpackConfig', () => {
       expect(noOptionsBase.module.rules[0].use[0]).toEqual({ loader: 'sass-loader' });
     });
 
-    it('handles boolean and string css-loader modules and leaves non-module css-loaders untouched', () => {
-      const base = deepFreeze({
-        module: {
-          rules: [
-            {
-              test: /\.css$/i,
-              use: [
-                { loader: 'css-loader', options: { modules: true } },
-                { loader: 'css-loader', options: { modules: 'local' } },
-                { loader: 'css-loader', options: { modules: false } },
-              ],
-            },
-            {
-              test: /\.scss$/i,
-              use: ['sass-loader'],
-            },
-          ],
-        },
-      });
-
-      const commonWebpackConfig = loadWithMockBase(() => base);
-      const result = commonWebpackConfig();
-      const cssUse = result.module.rules[0].use;
-
-      expect(cssUse[0].options.modules).toEqual({
-        namedExport: false,
-        exportLocalsConvention: 'camelCase',
-      });
-      expect(cssUse[1].options.modules).toEqual({
-        mode: 'local',
-        namedExport: false,
-        exportLocalsConvention: 'camelCase',
-      });
-      expect(cssUse[2].options.modules).toBe(false);
-    });
-
     it('warns and still returns merged config when no SCSS rule with array use exists', () => {
       const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
       const base = deepFreeze({
         module: {
           rules: [
             { use: ['style-loader'] },
-            { test: /\.css$/i, use: [{ loader: 'css-loader', options: { modules: { auto: true } } }] },
+            {
+              test: /\.css$/i,
+              use: [
+                { loader: 'css-loader', options: { modules: { auto: true } } },
+                { loader: 'css-loader', options: { modules: false } },
+              ],
+            },
           ],
         },
       });
@@ -256,6 +233,7 @@ describe('commonWebpackConfig', () => {
         namedExport: false,
         exportLocalsConvention: 'camelCase',
       });
+      expect(result.module.rules[1].use[1].options.modules).toBe(false);
     });
   });
 

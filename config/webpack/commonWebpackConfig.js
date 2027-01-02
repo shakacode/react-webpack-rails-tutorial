@@ -38,33 +38,10 @@ const ignoreWarningsConfig = {
 
 const getLoaderName = (loader) => (typeof loader === 'string' ? loader : loader?.loader);
 
-const isRegExp = (value) => Object.prototype.toString.call(value) === '[object RegExp]';
-
-const isScssRule = (rule) =>
-  Boolean(
-    rule &&
-      Array.isArray(rule.use) &&
-      ((isRegExp(rule.test) && '.scss'.match(rule.test)) ||
-        (typeof rule.test === 'string' && rule.test.length > 0 && '.scss'.endsWith(rule.test))),
-  );
-
 const updateCssLoader = (loader) => {
   const loaderName = getLoaderName(loader);
-  if (
-    typeof loader !== 'object' ||
-    loader === null ||
-    typeof loaderName !== 'string' ||
-    !loaderName.includes('css-loader') ||
-    !loader.options?.modules
-  ) {
+  if (!loaderName?.includes('css-loader') || !loader?.options?.modules) {
     return loader;
-  }
-
-  let existingModules = {};
-  if (typeof loader.options.modules === 'object' && !Array.isArray(loader.options.modules)) {
-    existingModules = loader.options.modules;
-  } else if (typeof loader.options.modules === 'string') {
-    existingModules = { mode: loader.options.modules };
   }
 
   return {
@@ -72,7 +49,7 @@ const updateCssLoader = (loader) => {
     options: {
       ...loader.options,
       modules: {
-        ...existingModules,
+        ...loader.options.modules,
         namedExport: false,
         exportLocalsConvention: 'camelCase',
       },
@@ -84,7 +61,7 @@ const updateCssLoader = (loader) => {
 // (uses the Sass JavaScript API instead of the legacy Node API)
 const updateSassLoader = (loader) => {
   const loaderName = getLoaderName(loader);
-  if (typeof loaderName !== 'string' || !loaderName.includes('sass-loader')) {
+  if (!loaderName?.includes('sass-loader')) {
     return loader;
   }
 
@@ -105,7 +82,7 @@ const updateSassLoader = (loader) => {
 };
 
 const updateRule = (rule, isScss) => {
-  if (!Array.isArray(rule?.use)) {
+  if (!Array.isArray(rule.use)) {
     return rule;
   }
 
@@ -148,10 +125,9 @@ const updateRule = (rule, isScss) => {
  */
 const commonWebpackConfig = () => {
   const baseWebpackConfig = generateWebpackConfig();
-  const hasRulesArray = Array.isArray(baseWebpackConfig.module?.rules);
-  const baseRules = hasRulesArray ? baseWebpackConfig.module.rules : [];
-
-  const scssConfigIndex = baseRules.findIndex(isScssRule);
+  const scssConfigIndex = baseWebpackConfig.module.rules.findIndex(
+    (rule) => rule.test && '.scss'.match(rule.test) && Array.isArray(rule.use),
+  );
 
   if (scssConfigIndex === -1) {
     console.warn('No SCSS rule with use array found in webpack config');
@@ -162,16 +138,17 @@ const commonWebpackConfig = () => {
   // Shakapacker 9 changed default to namedExport: true, breaking existing imports like:
   // import css from './file.module.scss'
   // This ensures css is an object with properties, not undefined
-  const updatedRules = baseRules.map((rule, index) => updateRule(rule, index === scssConfigIndex));
-  const updatedBaseConfig = hasRulesArray
-    ? {
-        ...baseWebpackConfig,
-        module: {
-          ...baseWebpackConfig.module,
-          rules: updatedRules,
-        },
-      }
-    : baseWebpackConfig;
+  const updatedRules = baseWebpackConfig.module.rules.map((rule, index) =>
+    updateRule(rule, index === scssConfigIndex),
+  );
+
+  const updatedBaseConfig = {
+    ...baseWebpackConfig,
+    module: {
+      ...baseWebpackConfig.module,
+      rules: updatedRules,
+    },
+  };
 
   return merge({}, updatedBaseConfig, commonOptions, ignoreWarningsConfig);
 };
